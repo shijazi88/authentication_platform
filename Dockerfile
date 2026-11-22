@@ -26,7 +26,9 @@ RUN mkdir -p /build/extracted && \
     java -Djarmode=tools -jar target/*.jar extract --layers --launcher --destination /build/extracted
 
 # -----------------------------------------------------------------------------
-FROM eclipse-temurin:21-jre-alpine AS runtime
+# Pinned to 21.0.13.1 or later: earlier 21.x builds carry CVE-2026-114938
+# (remote code execution through the AVX-512 Base64 intrinsics).
+FROM eclipse-temurin:21.0.13.1_2-jre-alpine AS runtime
 WORKDIR /app
 
 # Non-root user for container hardening
