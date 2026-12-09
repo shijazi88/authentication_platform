@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">الهوية اليمنية</string>
+    <string name="yid_push_consent_title">مطلوب موافقتك</string>
+    <string name="yid_push_consent_body">جهة خدمة تطلب موافقتك. افتح تطبيق الهوية اليمنية للمراجعة.</string>
+    <string name="yid_push_challenge_title">تأكيد طلب</string>
+    <string name="yid_push_challenge_body">يُرجى تأكيد طلب من جهة الخدمة.</string>
+    <string name="yid_push_device_change_started_title">إعداد على هاتف جديد</string>
+    <string name="yid_push_device_change_started_body">يجري إعداد هويتك اليمنية على هاتف آخر. إن لم تكن أنت، تواصل مع الدعم.</string>
+    <string name="yid_push_device_replaced_title">نُقلت إلى هاتف جديد</string>
+    <string name="yid_push_device_replaced_body">تعمل هويتك اليمنية الآن على هاتفك الجديد فقط.</string>
+</resources>

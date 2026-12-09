@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | Draft v0.10 — enrollment, consent, the authenticator, transaction confirmation, webhooks, the portal screens, device change and push sending built (branch `feature/cid-foundation`); the mobile app is not started |
+| **Status** | Draft v0.11 — backend, portal screens and the first Flutter app built (branch `feature/cid-foundation`); the app runs with a demo ID/fingerprint SDK until the vendor is chosen |
 | **Date** | 2026-12-09 |
 | **Owner** | Rushd AI × Motabiq |
 | **Builds on** | `authentication-middleware` (Motabiq platform) — see `docs/ARCHITECTURE.md`, `docs/ICD.md`, `docs/PII_ENCRYPTION.md` |
@@ -113,6 +113,16 @@
 | 58 | A token the push service rejects (FCM `UNREGISTERED`, APNs `410` / `BadDeviceToken`) is **cleared** until the app sends a new one | Stop sending to dead tokens; support sees "No push token" |
 | 59 | A push never fails the provider's call; **2104 stays reserved** | The app also polls `GET /app/v1/inbox` |
 | 60 | Support sees the last 20 pushes per citizen (type, outcome, reason) in the admin Yemen ID page | "I did not get a notification" tickets |
+
+### Changes in v0.11 (the app, first build)
+
+| # | Change | Why |
+|---|---|---|
+| 61 | **Flutter app** in `mobile/yemen_id` (iOS 15+, Android 7+): enrollment and move to a new phone, requests (consents, confirmations), codes (built-in authenticator), settings; MOTABIQ theme, Arabic first + English, light and dark | Backlog item 12; one codebase for both platforms |
+| 62 | Device key in the **Secure Enclave** / **Android Keystore** through the app's own platform channel (sign + ECDH on the same key); Android < 12 keeps a software key sealed by a Keystore AES key | Android Keystore supports ECDH only from API 31 |
+| 63 | The app signs requests and codes with the **server's clock** (from the `Date` header) | Cheap phones often have wrong clocks; the server allows ±60 s |
+| 64 | The ID card / fingerprint **SDK is a seam** (`IdentitySdk`); a demo stands in on dev and test servers until the vendor is chosen | Phase 0 decision pending |
+| 65 | App PIN (6 digits, PBKDF2-SHA256, growing pauses after 5 wrong) + device biometrics; auto-lock after 60 s in the background | §7 local unlock |
 
 ---
 
@@ -804,6 +814,8 @@ HMS (Huawei phones without Google services) is still **[DECIDE]**; HMS devices a
 
 ## 7. Mobile app requirements
 
+The app lives in `mobile/yemen_id` (Flutter); its README covers running it against a local backend and the tests. Built so far: everything below except the vendor SDK, push wiring, attestation and screenshot blocking.
+
 | Area | Requirement |
 |---|---|
 | Biometric SDK | Contactless finger capture with finger liveness (presentation attack detection), quality score, best-finger selection and conversion to MOI's format (§7.1); ID document capture with OCR/MRZ + tamper checks. Face capture arrives in Phase 4. **[DECIDE]** vendor, after the Phase 0 match-rate test |
@@ -975,7 +987,7 @@ Same envelope and numbering as the existing API: `{"errorCode": 1501, "error": "
 9. Enrollment API + MOI fingerprint verification via existing gateway
 10. Device key binding + attestation verification
 11. Push module (FCM/APNs) + token management (built; needs the accounts)
-12. Mobile app: onboarding, document, contactless finger capture, PIN, inbox shell
+12. Mobile app: onboarding, document, contactless finger capture, PIN, inbox shell (built in Flutter with a demo SDK; real SDK, push and attestation open)
 13. Admin portal: citizens list, review queue, suspend/revoke (built)
 
 **Phase 2 — Provider consent & binding**
