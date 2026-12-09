@@ -20,6 +20,8 @@ import com.middleware.platform.iam.repo.TenantRepository;
 import com.middleware.platform.iam.service.PiiCryptoService;
 import com.middleware.platform.subscription.dto.ResolvedEntitlement;
 import com.middleware.platform.transactions.domain.Transaction;
+import com.middleware.platform.webhook.domain.WebhookEvents;
+import com.middleware.platform.webhook.service.WebhookService;
 import com.nimbusds.jose.*;
 import com.nimbusds.jose.crypto.ECDHEncrypter;
 import com.nimbusds.jose.jwk.ECKey;
@@ -61,6 +63,7 @@ public class OtpBindingService {
     private final PiiCryptoService providerCrypto;
     private final CidBilling billing;
     private final ChallengeService challenges;
+    private final WebhookService webhooks;
     private final CidConsentProperties props;
     private final SecureRandom random = new SecureRandom();
 
@@ -178,16 +181,22 @@ public class OtpBindingService {
             binding.setFailedAttempts(failed);
             if (failed >= props.otpRevokeAfterOrDefault()) {
                 binding.setStatus(BindingStatus.REVOKED);
+                webhooks.publish(tenant.tenantId(), WebhookEvents.OTP_BINDING_REVOKED, event(binding, "TOO_MANY_WRONG_CODES"));
             } else if (failed % props.otpLockAfterOrDefault() == 0) {
                 binding.setStatus(BindingStatus.LOCKED);
                 binding.setLockedUntil(now.plus(Duration.ofMinutes(props.otpLockMinutesOrDefault())));
+                webhooks.publish(tenant.tenantId(), WebhookEvents.OTP_BINDING_LOCKED, event(binding, "TOO_MANY_WRONG_CODES"));
             }
             throw new ApplicationException(ErrorCode.OTP_INVALID, ErrorCode.OTP_INVALID.defaultMessage());
         }
 
+        boolean firstCode = binding.getLastUsedStep() == null;
         binding.setStatus(BindingStatus.ACTIVE);
         binding.setLastUsedStep(step);
         binding.setFailedAttempts(0);
+        if (firstCode) {
+            webhooks.publish(tenant.tenantId(), WebhookEvents.OTP_BINDING_ACTIVATED, event(binding, null));
+        }
         UUID transactionId;
         if (challengeId != null) {
             transactionId = challenges.completeOtpStep(tenant.tenantId(), challengeId, binding.getId());
@@ -231,6 +240,17 @@ public class OtpBindingService {
                     "Encrypted payload is required; plaintext requests are not accepted");
         }
         return body.encryptedPayload();
+    }
+
+    /** Webhook data: ids and statuses only. */
+    private static Map<String, Object> event(CidOtpBinding b, String reason) {
+        Map<String, Object> data = new LinkedHashMap<>();
+        data.put("bindingId", b.getId().toString());
+        data.put("consentId", b.getConsentId().toString());
+        data.put("status", b.getStatus().name());
+        data.put("lockedUntil", b.getLockedUntil() == null ? null : b.getLockedUntil().toString());
+        data.put("reason", reason);
+        return data;
     }
 
     private static UUID uuid(Object raw, String field) {

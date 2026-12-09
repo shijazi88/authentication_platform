@@ -17,6 +17,8 @@ import com.middleware.platform.iam.repo.TenantRepository;
 import com.middleware.platform.iam.service.PiiCryptoService;
 import com.middleware.platform.subscription.dto.ResolvedEntitlement;
 import com.middleware.platform.transactions.domain.Transaction;
+import com.middleware.platform.webhook.domain.WebhookEvents;
+import com.middleware.platform.webhook.service.WebhookService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -58,6 +60,7 @@ public class ChallengeService {
     private final CidFingerprintService fingerprints;
     private final CidBilling billing;
     private final PushSender push;
+    private final WebhookService webhooks;
     private final CidChallengeProperties props;
 
     // ------------------------------------------------------ provider side
@@ -309,6 +312,7 @@ public class ChallengeService {
             c.setDecidedAt(now);
             c.setUpdatedAt(now);
             challenges.save(c);
+            webhooks.publish(c.getTenantId(), WebhookEvents.CHALLENGE_APPROVED, event(c));
         }
     }
 
@@ -331,6 +335,24 @@ public class ChallengeService {
         c.setDecidedAt(now);
         c.setUpdatedAt(now);
         challenges.save(c);
+        webhooks.publish(c.getTenantId(), switch (status) {
+            case REJECTED -> WebhookEvents.CHALLENGE_REJECTED;
+            case FAILED -> WebhookEvents.CHALLENGE_FAILED;
+            default -> WebhookEvents.CHALLENGE_EXPIRED;
+        }, event(c));
+    }
+
+    /** Webhook data: ids and statuses only. */
+    private Map<String, Object> event(CidChallenge c) {
+        Map<String, Object> data = new LinkedHashMap<>();
+        data.put("challengeId", c.getId().toString());
+        data.put("status", c.getStatus().name());
+        data.put("actionType", c.getActionType().name());
+        data.put("reference", c.getProviderReference());
+        data.put("steps", steps.findByChallengeIdOrderByStepOrder(c.getId()).stream()
+                .map(s -> Map.of("order", s.getStepOrder(), "method", s.getMethod().name(), "status", s.getStatus().name()))
+                .toList());
+        return data;
     }
 
     private void notifyIfInApp(CidChallenge c, VerificationMethod method) {

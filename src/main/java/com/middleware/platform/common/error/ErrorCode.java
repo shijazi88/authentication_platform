@@ -28,7 +28,7 @@ public enum ErrorCode {
     CITIZEN_NOT_ENROLLED(1501, HttpStatus.NOT_FOUND, "No active Yemen ID for this national number"),
     CITIZEN_SUSPENDED(1502, HttpStatus.LOCKED, "This Yemen ID is suspended"),
     CONSENT_ALREADY_PENDING(1503, HttpStatus.CONFLICT, "A consent request for this customer is already pending"),
-    NO_ACTIVE_BINDING(1504, HttpStatus.CONFLICT, "The customer has no active Yemen ID authenticator for this bank"),
+    NO_ACTIVE_BINDING(1504, HttpStatus.CONFLICT, "The customer has no active Yemen ID authenticator for this service provider"),
     OTP_INVALID(1505, HttpStatus.UNPROCESSABLE_ENTITY, "The code is not valid"),
     OTP_LOCKED(1506, HttpStatus.LOCKED, "Too many wrong codes. Please try again later."),
     CHALLENGE_EXPIRED(1507, HttpStatus.GONE, "The confirmation request has expired"),

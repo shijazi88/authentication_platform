@@ -85,6 +85,15 @@ platform:
     challenge:
       ttl-minutes: 2                  # all steps must be done within this
       max-biometric-attempts: 3       # per BIOMETRIC step
+  webhooks:
+    # Provider URLs are reached from servers on the MOI VPN and the Docker network:
+    # only public https targets are allowed (SSRF guard). Relax only in dev/test.
+    require-https: true
+    allow-private-targets: false
+    dispatch-interval: PT5S
+    connect-timeout-ms: 5000
+    read-timeout-ms: 10000
+    max-endpoints-per-tenant: 3
 
 management:
   endpoints:

@@ -50,3 +50,8 @@ platform:
     hash-pepper: ${PLATFORM_CID_HASH_PEPPER:8gdR85DgX6TxTrtskTA9mXQrk4Q6aqlcOXbXqhqs/mw=}
     attestation:
       mode: "off"   # quoted: bare off is YAML for false
+
+  # Local receivers (http://localhost…) for trying webhooks in development.
+  webhooks:
+    require-https: false
+    allow-private-targets: true

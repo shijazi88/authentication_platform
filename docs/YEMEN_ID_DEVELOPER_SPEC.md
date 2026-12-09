@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | Draft v0.6 — enrollment, consent, the authenticator and transaction confirmation built (branch `feature/cid-foundation`) |
+| **Status** | Draft v0.7 — enrollment, consent, the authenticator, transaction confirmation and webhooks built (branch `feature/cid-foundation`) |
 | **Date** | 2026-12-09 |
 | **Owner** | Rushd AI × Motabiq |
 | **Builds on** | `authentication-middleware` (Motabiq platform) — see `docs/ARCHITECTURE.md`, `docs/ICD.md`, `docs/PII_ENCRYPTION.md` |
@@ -71,6 +71,16 @@
 | 36 | An OTP step is completed by `POST /api/v1/cid/otp/verify` with `challengeId`; once any device-signed step exists, OTP is dropped from the plan | A code adds nothing to a signed approval |
 | 37 | Per-provider policy overrides (`cid_risk_policies`, admin screen, amount thresholds) are **not built yet**; a provider raises a single request with `requestedMethod` | Next step if providers need standing rules |
 | 38 | Display fields fixed: `amount`, `currency`, `recipientName`, `recipientAccount`, `note` (each ≤ 128 characters, masked by the provider) | The display hash needs a fixed shape |
+
+### Changes in v0.7 (webhooks built)
+
+| # | Change | Why |
+|---|---|---|
+| 39 | Webhooks built (§5.4): providers register up to 3 URLs in the client portal API; the signing secret is shown once | Self-service, like API keys |
+| 40 | **Webhook payloads carry ids and statuses only** — never the identity; the provider fetches it with `GET /api/v1/cid/consents/{id}` | A webhook body is signed, not encrypted |
+| 41 | Events are written in the same database transaction as the change (outbox) and sent by a dispatcher every 5 s | An event exists exactly when its change was committed |
+| 42 | **SSRF guard**: webhook URLs must be `https` and resolve only to public addresses (checked at registration and before each delivery); redirects are never followed | The servers sit on the MOI VPN, the Docker network and the database VPC |
+| 43 | Added events `challenge.failed`, `otp_binding.revoked`, `webhook.test`; `citizen.device_changed` and `citizen.suspended` wait for those features | Match what is built |
 
 ---
 
@@ -346,8 +356,9 @@ The challenge is `APPROVED` when every step is `APPROVED`; it is `REJECTED` or `
 ### 3.10 `cid_app_keys` (built, V29)
 `kid (PK), public_jwk, private_key_enc (PKCS#8, envelope-encrypted), status (ACTIVE | RETIRED), created_at, retired_at`. RSA-3072, created on first use. Retired keys still decrypt until apps have refreshed.
 
-### 3.11 `webhook_endpoints`, `webhook_deliveries`
-`endpoints: id, tenant_id, url, secret_enc, active` · `deliveries: id, endpoint_id, event_id, event_type, payload, attempt, status, next_retry_at, response_code`.
+### 3.11 `webhook_endpoints`, `webhook_deliveries` (built, V32)
+`webhook_endpoints: id, tenant_id, url, secret_enc (column-encrypted), events (json, null = all), active, created_by, created_at, updated_at` ·
+`webhook_deliveries: id, endpoint_id, tenant_id, event_id, event_type, payload, status (PENDING | DELIVERED | DEAD), attempts, next_retry_at, response_code, last_error, created_at, updated_at, delivered_at` — unique per (endpoint, event). Generic tables: other platform events can use them later.
 
 ---
 
@@ -587,17 +598,42 @@ Plaintext inside the JWE:
 - `GET /api/v1/cid/challenges/{id}` returns the same shape; each finished step carries `decidedAt` and, for PUSH and BIOMETRIC, the citizen's signed decision (`signature`).
 - Errors: `404 / 1501`, `423 / 1502`, `409 / 1504` (OTP needed but no authenticator), `400 / 1002` (unknown `actionType` or display field).
 
-### 5.4 Webhooks
-Events: `consent.approved`, `consent.rejected`, `consent.expired`, `challenge.approved`, `challenge.rejected`, `challenge.expired`, `otp_binding.activated`, `otp_binding.locked`, `citizen.device_changed`, `citizen.suspended`.
+### 5.4 Webhooks (built)
 
+**Registering (client portal API, signed-in provider user):**
+
+| Method | Path | Purpose |
+|---|---|---|
+| GET | `/portal-api/webhooks` | List endpoints (secrets never shown) |
+| POST | `/portal-api/webhooks` | `{url, events?}` → endpoint + `secret` (shown once). Max 3 active |
+| POST | `/portal-api/webhooks/{id}/rotate-secret` | New secret, shown once; the old one stops at once |
+| POST | `/portal-api/webhooks/{id}/test` | Queue a `webhook.test` event |
+| GET | `/portal-api/webhooks/{id}/deliveries` | Last 50 deliveries with status, attempts, response code, error |
+| POST | `/portal-api/webhooks/deliveries/{deliveryId}/retry` | Send a dead delivery again |
+| DELETE | `/portal-api/webhooks/{id}` | Disable the endpoint |
+
+Support can read the same lists at `GET /admin/tenants/{tenantId}/webhooks[/{id}/deliveries]`.
+
+**Events:** `consent.approved`, `consent.rejected`, `consent.expired`, `challenge.approved`, `challenge.rejected`, `challenge.failed`, `challenge.expired`, `otp_binding.activated`, `otp_binding.locked`, `otp_binding.revoked`, `webhook.test`. Later: `citizen.device_changed`, `citizen.suspended`.
+
+**Request:**
 ```http
 POST {provider webhook url}
-X-Motabiq-Event: challenge.approved
+Content-Type: application/json
+X-Motabiq-Event: consent.approved
 X-Motabiq-Event-Id: 0193d4…
 X-Motabiq-Timestamp: 1765270992
 X-Motabiq-Signature: v1=hex(HMAC-SHA256(secret, timestamp + "." + body))
+
+{ "eventId": "0193d4…", "type": "consent.approved", "createdAt": "2026-12-09T09:03:12Z",
+  "data": { "consentId": "0193a6…", "status": "APPROVED", "purpose": "SERVICE_REGISTRATION",
+            "reference": "SIM-2026-000123", "rejectReason": null } }
 ```
-Retries: 1m, 5m, 15m, 1h, 6h (then dead-letter, visible in portal). Providers must reject timestamps older than 5 min and dedupe by `X-Motabiq-Event-Id`. Providers that cannot receive webhooks poll the GET endpoints.
+- `data` holds ids and statuses only (consents: consentId, status, purpose, reference, rejectReason · challenges: challengeId, status, actionType, reference, steps · authenticator: bindingId, consentId, status, lockedUntil, reason). Fetch details with GET.
+- A 2xx answer is delivered. Anything else, a timeout (5 s connect, 10 s total) or a refused address is retried after 1 m, 5 m, 15 m, 1 h and 6 h; then the delivery is `DEAD` and can be resent from the portal.
+- Providers must check the signature, reject timestamps older than 5 minutes, and dedupe on `X-Motabiq-Event-Id` (a delivery can arrive twice).
+- URLs must be `https` and resolve only to public addresses (no private, loopback, link-local or carrier-NAT ranges); this is checked at registration and before each delivery. Redirects are never followed.
+- Providers that cannot receive webhooks poll the GET endpoints.
 
 ---
 
@@ -757,7 +793,8 @@ Implementation notes:
 - [ ] Device key non-exportable, attestation verified at binding
 - [ ] All decisions signed by the device (JWS) and stored as evidence for disputes
 - [ ] "What you see is what you sign": `display_hash` in signature must match stored challenge
-- [ ] Push contains no PII
+- [ ] Push and webhook payloads contain no PII
+- [ ] Webhook URLs limited to public https addresses (SSRF guard), no redirects
 - [ ] Replay protection: nonce + timestamp on app API, `last_used_step` on TOTP, event ID on webhooks
 - [ ] Rate limits: enrollment per national number/IP; OTP verify per binding; challenges per citizen per minute; citizen status checks per provider
 - [ ] Finger liveness on every capture; existing image rules + CID NFIQ 2 minimum on every print
@@ -831,7 +868,7 @@ Same envelope and numbering as the existing API: `{"errorCode": 1501, "error": "
 15. `/api/v1/cid/consents` + app decision with fingerprint + JWS verification + MOI identity projection
 16. Binding token, `otp-bindings/claim`, TOTP secret delivery, `/otp/verify`, lockout
 17. Built-in authenticator in the app
-18. Webhook delivery + retries + portal view
+18. Webhook delivery + retries + portal API (built); portal screen (open)
 19. Catalog seed + billing for `consent_open`, `auth_otp`
 20. Pilot with one service provider (sandbox → production)
 

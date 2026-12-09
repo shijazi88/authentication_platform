@@ -24,6 +24,8 @@ import com.middleware.platform.iam.service.PiiCryptoService;
 import com.middleware.platform.subscription.dto.ResolvedEntitlement;
 import com.middleware.platform.subscription.service.EntitlementService;
 import com.middleware.platform.transactions.domain.Transaction;
+import com.middleware.platform.webhook.domain.WebhookEvents;
+import com.middleware.platform.webhook.service.WebhookService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -66,6 +68,7 @@ public class ConsentService {
     private final OtpBindingService bindings;
     private final CidBilling billing;
     private final PushSender push;
+    private final WebhookService webhooks;
     private final ObjectMapper objectMapper;
     private final CidConsentProperties props;
 
@@ -265,6 +268,7 @@ public class ConsentService {
         billing.succeed(c.getTransactionId(), outcome.response().providerRequestId(), outcome.response().latencyMs(),
                 Map.of("purpose", c.getPurpose().name()), Map.of("status", "APPROVED"),
                 Map.of("verification", outcome.response().payload().getOrDefault("verification", Map.of())));
+        webhooks.publish(c.getTenantId(), WebhookEvents.CONSENT_APPROVED, event(c));
     }
 
     /** Closes a pending consent without approval and refunds the provider. */
@@ -277,6 +281,19 @@ public class ConsentService {
         consents.save(c);
         billing.release(c.getTenantId(), c.getTransactionId(), c.getUnitPriceMinor(), code, message,
                 Map.of("purpose", c.getPurpose().name()));
+        if (status == ConsentStatus.REJECTED) webhooks.publish(c.getTenantId(), WebhookEvents.CONSENT_REJECTED, event(c));
+        if (status == ConsentStatus.EXPIRED) webhooks.publish(c.getTenantId(), WebhookEvents.CONSENT_EXPIRED, event(c));
+    }
+
+    /** Webhook data: ids and statuses only. The provider fetches the identity with GET. */
+    private static Map<String, Object> event(CidConsent c) {
+        Map<String, Object> data = new LinkedHashMap<>();
+        data.put("consentId", c.getId().toString());
+        data.put("status", c.getStatus().name());
+        data.put("purpose", c.getPurpose().name());
+        data.put("reference", c.getProviderReference());
+        data.put("rejectReason", c.getRejectReason());
+        return data;
     }
 
     /** "What you see is what you sign": consent id, provider, purpose and fields. */
