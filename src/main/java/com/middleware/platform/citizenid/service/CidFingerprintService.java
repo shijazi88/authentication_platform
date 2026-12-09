@@ -39,6 +39,7 @@ public class CidFingerprintService {
     private final CatalogService catalog;
     private final ConnectorRegistry connectors;
     private final CidEnrollmentProperties props;
+    private final DemoFingerprints demo;
 
     public record Capture(int fingerPosition, String image) {}
 
@@ -59,6 +60,7 @@ public class CidFingerprintService {
 
     /** Throws 1003 / 1004 for a capture MOI would not accept. */
     public void validate(Capture capture, String context) {
+        if (demo.applies(capture)) return;   // test servers only
         ImageValidationResult check = imageValidator.validate(capture.image(), props.minNfiq2());
         if (check.rejected()) {
             log.info("CID {}: fingerprint rejected before MOI ({})", context, check.message());
@@ -73,6 +75,7 @@ public class CidFingerprintService {
      * MOI failures are not counted as attempts by the callers.
      */
     public Outcome match(UUID requestId, UUID tenantId, String nationalNumber, Capture capture, String channel) {
+        if (demo.applies(capture)) return demo.answer(requestId, nationalNumber, capture);   // test servers only
         Map<String, Object> biometrics = new LinkedHashMap<>();
         biometrics.put("fingerPosition", capture.fingerPosition());
         biometrics.put("image", capture.image());

@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | Draft v0.13 — backend, portal screens and the first Flutter app built (branch `feature/cid-foundation`); the app runs with a demo ID/fingerprint SDK until the vendor is chosen |
+| **Status** | Draft v0.14 — backend, portal screens and the first Flutter app built (branch `feature/cid-foundation`); the app runs with a demo ID/fingerprint SDK until the vendor is chosen |
 | **Date** | 2026-12-09 |
 | **Owner** | Rushd AI × Motabiq |
 | **Builds on** | `authentication-middleware` (Motabiq platform) — see `docs/ARCHITECTURE.md`, `docs/ICD.md`, `docs/PII_ENCRYPTION.md` |
@@ -137,6 +137,12 @@
 |---|---|---|
 | 68 | Support sees every **provider ↔ citizen relationship** — consents, authenticators, confirmations — on the client page, in the citizen's details and in a *Service providers* tab (§5.6) | "Which customers approved this bank?", "which providers has this citizen approved?" |
 | 69 | Each provider sees **its own** in the client portal (*Yemen ID* page), with masked numbers and its own references, **without citizen ids** | The internal citizen id is the same for every provider and would let providers link customers |
+
+### Changes in v0.14 (test servers)
+
+| # | Change | Why |
+|---|---|---|
+| 70 | **Test servers only:** `PLATFORM_CID_DEMO_FINGERPRINTS=true` answers the app's two demo captures (base64 "GOOD" / "BAD") without MOI, with a made-up identity. Works only while app attestation is off, so it is inert on production; any real capture still goes to MOI; bank verifications are untouched | Phones can be tested before the SDK vendor is chosen |
 
 ---
 
