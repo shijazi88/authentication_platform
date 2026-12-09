@@ -27,13 +27,14 @@ import { CopyButton } from "@/components/ui/CopyButton";
 import { PageLoader } from "@/components/ui/Spinner";
 import { formatDate, shortId } from "@/lib/format";
 import { useAuth } from "@/lib/auth";
-import { canViewWallet, canWrite } from "@/lib/access";
+import { canViewCid, canViewWallet, canWrite } from "@/lib/access";
 import { WalletCard } from "@/components/WalletCard";
 import { TenantPortalUsersCard } from "@/components/TenantPortalUsersCard";
 import { TenantEncryptionCard } from "@/components/TenantEncryptionCard";
 import { TenantIpAccessCard } from "@/components/TenantIpAccessCard";
 import { TenantQualityCard } from "@/components/TenantQualityCard";
 import { FingerprintDevicesCard } from "@/components/FingerprintDevicesCard";
+import { TenantWebhooksCard } from "@/components/TenantWebhooksCard";
 import type { ApiCredential } from "@/types/api";
 
 export function TenantDetailPage() {
@@ -243,6 +244,12 @@ export function TenantDetailPage() {
       <div className="mt-4">
         <FingerprintDevicesCard tenantId={id} />
       </div>
+
+      {canViewCid(role) && (
+        <div className="mt-4">
+          <TenantWebhooksCard tenantId={id} />
+        </div>
+      )}
 
       <Dialog
         open={credDialogOpen}

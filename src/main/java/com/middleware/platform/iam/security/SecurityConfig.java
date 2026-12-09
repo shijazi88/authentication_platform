@@ -139,6 +139,13 @@ public class SecurityConfig {
                         .requestMatchers("/admin/tickets", "/admin/tickets/**").hasAnyRole(SUPER, OPS, FINANCE, SUPPORT)
                         // Service catalog + connector credentials — operational config.
                         .requestMatchers("/admin/catalog/**", "/admin/moi-credentials/**").hasAnyRole(WRITE_ROLES)
+                        // Yemen ID citizens and the enrollment review queue: internal staff
+                        // only (not Finance, not the central-bank regulator); super/ops write.
+                        .requestMatchers(HttpMethod.GET, "/admin/cid/**").hasAnyRole(SUPER, OPS, SUPPORT, AUDITOR)
+                        .requestMatchers("/admin/cid/**").hasAnyRole(WRITE_ROLES)
+                        // A provider's webhooks — read-only, internal staff (before the tenants rule).
+                        .requestMatchers(HttpMethod.GET, "/admin/tenants/*/webhooks", "/admin/tenants/*/webhooks/**")
+                                .hasAnyRole(SUPER, OPS, SUPPORT, AUDITOR)
                         // Operational data: anyone may read, only super/ops may write.
                         .requestMatchers(HttpMethod.GET,
                                 "/admin/tenants/**", "/admin/plans/**", "/admin/subscriptions/**").hasAnyRole(READ_ROLES)

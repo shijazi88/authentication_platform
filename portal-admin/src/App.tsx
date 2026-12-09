@@ -19,6 +19,7 @@ import { SupportPage } from "@/pages/SupportPage";
 import { TicketsPage } from "@/pages/TicketsPage";
 import { TicketDetailPage } from "@/pages/TicketDetailPage";
 import { SettingsPage } from "@/pages/SettingsPage";
+import { YemenIdPage } from "@/pages/YemenIdPage";
 import { PinGate } from "@/components/PinGate";
 import { PortalLayout } from "@/pages/portal/PortalLayout";
 import { PortalLoginPage } from "@/pages/portal/PortalLoginPage";
@@ -32,6 +33,7 @@ import { PortalProfilePage } from "@/pages/portal/PortalProfilePage";
 import { PortalReportsPage } from "@/pages/portal/PortalReportsPage";
 import { PortalSupportPage } from "@/pages/portal/PortalSupportPage";
 import { PortalTicketPage } from "@/pages/portal/PortalTicketPage";
+import { PortalWebhooksPage } from "@/pages/portal/PortalWebhooksPage";
 
 export default function App() {
   return (
@@ -75,6 +77,7 @@ export default function App() {
         <Route path="billing" element={<BillingPage />} />
         <Route path="users" element={<UsersPage />} />
         <Route path="settings" element={<SettingsPage />} />
+        <Route path="yemen-id" element={<YemenIdPage />} />
         <Route path="tickets" element={<TicketsPage />} />
         <Route path="tickets/:id" element={<TicketDetailPage />} />
         <Route path="support" element={<SupportPage />} />
@@ -90,6 +93,7 @@ export default function App() {
         <Route path="wallet" element={<PortalWalletPage />} />
         <Route path="api-keys" element={<PortalApiKeysPage />} />
         <Route path="devices" element={<PortalDevicesPage />} />
+        <Route path="webhooks" element={<PortalWebhooksPage />} />
         <Route path="support" element={<PortalSupportPage />} />
         <Route path="support/:id" element={<PortalTicketPage />} />
         <Route path="profile" element={<PortalProfilePage />} />

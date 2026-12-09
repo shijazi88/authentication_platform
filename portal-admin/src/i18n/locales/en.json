@@ -65,7 +65,8 @@
     "users": "Users",
     "support": "Support",
     "settings": "Settings",
-    "tickets": "Tickets"
+    "tickets": "Tickets",
+    "yemenId": "Yemen ID"
   },
   "topbar": {
     "searchPlaceholder": "Search clients, transactions…",
@@ -500,7 +501,8 @@
       "devices": "Devices",
       "profile": "Profile",
       "reports": "Reports",
-      "support": "Support"
+      "support": "Support",
+      "webhooks": "Webhooks"
     },
     "devices": {
       "search": "Search by name, model, type, or serial…",
@@ -695,6 +697,70 @@
         "hint": "Confirm, or reply below if something is still not working."
       },
       "stillNeedHelpPlaceholder": "Tell us what is still not working…"
+    },
+    "webhooks": {
+      "title": "Webhooks",
+      "add": "Add endpoint",
+      "intro": "Get notified the moment a customer approves a request, a confirmation completes or an authenticator changes — no need to keep checking.",
+      "error": "Something went wrong. Please try again.",
+      "testSent": "Test event sent",
+      "disabled": "Endpoint disabled",
+      "resent": "Queued for delivery again",
+      "url": "Endpoint URL",
+      "urlHint": "Must start with https:// and be reachable from the internet.",
+      "events": "Events",
+      "eventsHint": "Leave all unticked to receive every event.",
+      "allEvents": "All events",
+      "disabledBadge": "Disabled",
+      "test": "Send test",
+      "rotate": "New secret",
+      "rotateConfirm": "Create a new signing secret? The current one stops working immediately, so update your system right after.",
+      "disable": "Disable",
+      "disableConfirm": "Disable this endpoint? We will stop sending events to it.",
+      "empty": "No endpoints yet. Add one to start receiving events.",
+      "deliveries": "Recent deliveries",
+      "deliveriesHint": "The latest events sent to this endpoint. Refreshes automatically.",
+      "noDeliveries": "Nothing sent yet.",
+      "guideTitle": "For your developers",
+      "guideIntro": "Each event is an HTTPS POST with a JSON body and these headers. Check the signature before trusting the body.",
+      "noteTime": "Reject requests whose timestamp is more than 5 minutes old.",
+      "noteDedupe": "The same event can arrive more than once — use its ID to ignore repeats.",
+      "noteFast": "Reply with any 2xx within 10 seconds; otherwise we retry after 1 min, 5 min, 15 min, 1 h and 6 h.",
+      "noteData": "Events never include personal data — look up details through the API using the reference in the event.",
+      "secretTitle": "Your signing secret",
+      "secretWarning": "Copy it now and store it safely. For your security it will not be shown again.",
+      "eventCol": "Event",
+      "attempts": "Attempts",
+      "response": "Response",
+      "when": "When",
+      "nextTry": "Next try {{when}}",
+      "resend": "Resend",
+      "status": {
+        "PENDING": "Pending",
+        "DELIVERED": "Delivered",
+        "DEAD": "Failed"
+      },
+      "event": {
+        "consent": {
+          "approved": "Consent approved",
+          "rejected": "Consent declined",
+          "expired": "Consent expired"
+        },
+        "challenge": {
+          "approved": "Confirmation approved",
+          "rejected": "Confirmation declined",
+          "failed": "Confirmation failed",
+          "expired": "Confirmation expired"
+        },
+        "otp_binding": {
+          "activated": "Authenticator activated",
+          "locked": "Authenticator locked",
+          "revoked": "Authenticator removed"
+        },
+        "webhook": {
+          "test": "Test event"
+        }
+      }
     }
   },
   "pin": {
@@ -1009,5 +1075,90 @@
       "STAFF": "Closed by the support team",
       "AUTO": "Closed automatically — no reply from the client"
     }
+  },
+  "cid": {
+    "title": "Yemen ID",
+    "subtitle": "Citizens enrolled in the Yemen ID app, and enrollments waiting for review.",
+    "counts": {
+      "active": "Active",
+      "pending": "Enrolling",
+      "suspended": "Suspended",
+      "revoked": "Revoked",
+      "reviewQueue": "Waiting for review"
+    },
+    "tabs": {
+      "citizens": "Citizens",
+      "review": "Review queue"
+    },
+    "all": "All",
+    "status": {
+      "ACTIVE": "Active",
+      "PENDING": "Enrolling",
+      "SUSPENDED": "Suspended",
+      "REVOKED": "Revoked"
+    },
+    "searchPlaceholder": "Full national number",
+    "searchError": "Enter the full national number (12 digits).",
+    "nationalNumber": "National number",
+    "device": "Device",
+    "lastSeen": "Last seen",
+    "enrolled": "Enrolled",
+    "noCitizens": "No citizens match.",
+    "statusChanged": "Status updated",
+    "error": "Something went wrong. Please try again.",
+    "actions": {
+      "suspend": "Suspend",
+      "reactivate": "Reactivate",
+      "revoke": "Revoke",
+      "closeReview": "Close"
+    },
+    "confirm": {
+      "suspend": "Suspend this citizen? Their app stops working until reactivated.",
+      "reactivate": "Reactivate this citizen?",
+      "revoke": "Revoke this citizen? Their devices and authenticators are revoked too. This cannot be undone — they would need to enroll again.",
+      "closeReview": "Close this enrollment as failed? The citizen can start a new one."
+    },
+    "level": "Enrollment level",
+    "levels": {
+      "DOC_FINGER": "ID card + fingerprint",
+      "DOC_FACE_FINGER": "ID card + face + fingerprint"
+    },
+    "firstSeen": "First seen",
+    "devices": "Devices",
+    "bound": "Bound",
+    "deviceStatus": {
+      "ACTIVE": "Active",
+      "REPLACED": "Replaced",
+      "REVOKED": "Revoked"
+    },
+    "noDevices": "No devices.",
+    "enrollments": "Enrollments",
+    "started": "Started",
+    "enrollmentStatus": {
+      "STARTED": "Started",
+      "DOCUMENT_OK": "ID card checked",
+      "BIOMETRIC_OK": "Fingerprint matched",
+      "COMPLETED": "Completed",
+      "REVIEW": "Under review",
+      "FAILED": "Failed"
+    },
+    "reason": "Reason",
+    "reasons": {
+      "SDK_REVIEW": "ID card check flagged for review",
+      "TAMPER_SUSPECTED": "Possible ID card tampering",
+      "FINGERPRINT_ATTEMPTS": "Too many fingerprint attempts",
+      "DOCUMENT_ATTEMPTS": "Too many ID card attempts",
+      "CLOSED_BY_SUPPORT": "Closed by support"
+    },
+    "fingerprintAttempts": "Fingerprint attempts",
+    "documentAttempts": "ID card attempts",
+    "reviewClosed": "Enrollment closed",
+    "reviewIntro": "Enrollments stopped for a person to look at. Close the ones that should not continue — the citizen can then start again.",
+    "reviewEmpty": "Nothing waiting for review."
+  },
+  "tenantWebhooks": {
+    "title": "Webhooks",
+    "createdBy": "Created by",
+    "empty": "This client has not set up any webhooks."
   }
 }

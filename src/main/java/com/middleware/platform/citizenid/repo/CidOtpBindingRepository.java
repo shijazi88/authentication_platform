@@ -22,4 +22,6 @@ public interface CidOtpBindingRepository extends JpaRepository<CidOtpBinding, UU
 
     List<CidOtpBinding> findByTenantIdAndCitizenIdAndStatusIn(UUID tenantId, UUID citizenId,
                                                               Collection<BindingStatus> statuses);
+
+    List<CidOtpBinding> findByCitizenIdAndStatusIn(UUID citizenId, Collection<BindingStatus> statuses);
 }

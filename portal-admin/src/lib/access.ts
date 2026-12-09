@@ -34,6 +34,14 @@ const ALL_ROLES: AdminRole[] = [
  */
 const STAFF_ROLES: AdminRole[] = ALL_ROLES.filter((r) => r !== "CENTRAL_BANK");
 
+/** Yemen ID citizen data and providers' webhooks (mirrors the /admin/cid/** rule). */
+const CID_ROLES: AdminRole[] = ["SUPER_ADMIN", "PLATFORM_OPS", "SUPPORT", "AUDITOR"];
+
+/** May this role see Yemen ID citizens and a client's webhooks? */
+export function canViewCid(role: AdminRole | null): boolean {
+  return !!role && CID_ROLES.includes(role);
+}
+
 /** First path segment → roles allowed to open that route. */
 const routeAccess: Record<string, AdminRole[]> = {
   dashboard: ALL_ROLES,
@@ -50,6 +58,8 @@ const routeAccess: Record<string, AdminRole[]> = {
   support: STAFF_ROLES,
   // Client support tickets — private client conversations, staff only.
   tickets: STAFF_ROLES,
+  // Yemen ID citizens — internal staff, not Finance, not the central-bank regulator.
+  "yemen-id": CID_ROLES,
 };
 
 function segmentOf(path: string): string {

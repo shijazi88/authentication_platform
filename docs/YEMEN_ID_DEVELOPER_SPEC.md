@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | Draft v0.7 — enrollment, consent, the authenticator, transaction confirmation and webhooks built (branch `feature/cid-foundation`) |
+| **Status** | Draft v0.8 — enrollment, consent, the authenticator, transaction confirmation, webhooks and the portal screens built (branch `feature/cid-foundation`) |
 | **Date** | 2026-12-09 |
 | **Owner** | Rushd AI × Motabiq |
 | **Builds on** | `authentication-middleware` (Motabiq platform) — see `docs/ARCHITECTURE.md`, `docs/ICD.md`, `docs/PII_ENCRYPTION.md` |
@@ -81,6 +81,16 @@
 | 41 | Events are written in the same database transaction as the change (outbox) and sent by a dispatcher every 5 s | An event exists exactly when its change was committed |
 | 42 | **SSRF guard**: webhook URLs must be `https` and resolve only to public addresses (checked at registration and before each delivery); redirects are never followed | The servers sit on the MOI VPN, the Docker network and the database VPC |
 | 43 | Added events `challenge.failed`, `otp_binding.revoked`, `webhook.test`; `citizen.device_changed` and `citizen.suspended` wait for those features | Match what is built |
+
+### Changes in v0.8 (portal screens built)
+
+| # | Change | Why |
+|---|---|---|
+| 44 | Admin portal **Yemen ID** page (§5.5): counts, citizens list, citizen detail, suspend / reactivate / revoke, enrollment review queue | Backlog item 13 |
+| 45 | Support sees national numbers **masked to the last 4 digits** and can search only by the **full** number (matched by its hash) | The number is stored encrypted; no partial-number search, no bulk exposure |
+| 46 | Yemen ID admin data is for internal staff only: Super admin, Operation, Support and Auditor read; Super admin and Operation change status. Finance and the central-bank role have no access | Citizen data is not needed for billing or oversight |
+| 47 | Revoking a citizen is final: it also revokes their devices and authenticators; the citizen must enroll again | Matches a lost or stolen phone |
+| 48 | Client portal **Webhooks** page: add endpoint, send test, new secret, disable, recent deliveries with resend, and a developer guide; support sees a read-only Webhooks card on the client page | Backlog item 18 |
 
 ---
 
@@ -635,6 +645,23 @@ X-Motabiq-Signature: v1=hex(HMAC-SHA256(secret, timestamp + "." + body))
 - URLs must be `https` and resolve only to public addresses (no private, loopback, link-local or carrier-NAT ranges); this is checked at registration and before each delivery. Redirects are never followed.
 - Providers that cannot receive webhooks poll the GET endpoints.
 
+### 5.5 Portal screens and the support API (built)
+
+**Client portal → Webhooks** (uses §5.4): endpoints table with *Send test*, *New secret* and *Disable*; the secret is shown once in a dialog; *Recent deliveries* for the selected endpoint (first active one by default, refreshed every 10 s) with *Resend* on failed ones; a *For your developers* card with the headers, a Node.js signature check and the rules above.
+
+**Admin portal → Yemen ID** (`/admin/cid/**`; read: Super admin, Operation, Support, Auditor; write: Super admin, Operation):
+
+| Method | Path | Purpose |
+|---|---|---|
+| GET | `/admin/cid/counts` | Active, enrolling, suspended, revoked citizens and enrollments waiting for review |
+| GET | `/admin/cid/citizens?status&q&page&size` | Citizens, newest first; `q` = full national number (hash lookup), numbers masked `XXXX-XXXX-1234` |
+| GET | `/admin/cid/citizens/{id}` | Citizen, devices and the last 20 enrollments |
+| POST | `/admin/cid/citizens/{id}/status?status=` | `SUSPENDED` (from `ACTIVE`), `ACTIVE` (from `SUSPENDED`), `REVOKED` (from any but `REVOKED`; also revokes devices and authenticators) |
+| GET | `/admin/cid/enrollments?status=REVIEW&page&size` | Review queue (default status `REVIEW`) |
+| POST | `/admin/cid/enrollments/{id}/close` | `REVIEW` → `FAILED` with reason `CLOSED_BY_SUPPORT`; the citizen can start again |
+
+Every change is written to the audit log (`/admin/**` writes). The client page also shows a read-only **Webhooks** card (`GET /admin/tenants/{tenantId}/webhooks[/{id}/deliveries]`, internal staff only).
+
 ---
 
 ## 6. App API — `/app/v1/**` on `app.motabiq.ai`
@@ -861,14 +888,14 @@ Same envelope and numbering as the existing API: `{"errorCode": 1501, "error": "
 10. Device key binding + attestation verification
 11. Push module (FCM/APNs) + token management
 12. Mobile app: onboarding, document, contactless finger capture, PIN, inbox shell
-13. Admin portal: citizens list, review queue, suspend/revoke
+13. Admin portal: citizens list, review queue, suspend/revoke (built)
 
 **Phase 2 — Provider consent & binding**
 14. Migrations: consents, otp_bindings, webhooks
 15. `/api/v1/cid/consents` + app decision with fingerprint + JWS verification + MOI identity projection
 16. Binding token, `otp-bindings/claim`, TOTP secret delivery, `/otp/verify`, lockout
 17. Built-in authenticator in the app
-18. Webhook delivery + retries + portal API (built); portal screen (open)
+18. Webhook delivery + retries + portal API + portal screen (built)
 19. Catalog seed + billing for `consent_open`, `auth_otp`
 20. Pilot with one service provider (sandbox → production)
 

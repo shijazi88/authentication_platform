@@ -14,6 +14,7 @@ import {
   LifeBuoy,
   Inbox,
   Settings,
+  Smartphone,
 } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { useAuth } from "@/lib/auth";
@@ -31,6 +32,7 @@ const navItems = [
   { to: "/billing", labelKey: "nav.billing", icon: Receipt },
   { to: "/users", labelKey: "nav.users", icon: Users },
   { to: "/settings", labelKey: "nav.settings", icon: Settings },
+  { to: "/yemen-id", labelKey: "nav.yemenId", icon: Smartphone },
   { to: "/tickets", labelKey: "nav.tickets", icon: Inbox },
   { to: "/support", labelKey: "nav.support", icon: LifeBuoy },
 ];
