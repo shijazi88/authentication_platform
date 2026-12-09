@@ -7,6 +7,10 @@ import 'package:http/http.dart' as http;
 import 'package:pointycastle/asn1.dart';
 import 'package:yemen_id/core/crypto/jose.dart';
 
+// The backend's dev-profile bootstrap admin; override with --dart-define for other servers.
+const _adminEmail = String.fromEnvironment('CID_ADMIN_EMAIL', defaultValue: 'admin@middleware.local');
+const _adminPassword = String.fromEnvironment('CID_ADMIN_PASSWORD', defaultValue: 'admin123');
+
 /// A service provider set up through the admin API, calling the provider API with
 /// its own credentials and encryption certificate.
 class TestProvider {
@@ -20,8 +24,8 @@ class TestProvider {
 
   static Future<TestProvider> create(String base) async {
     final login = await providerJson('POST', '$base/admin/auth/login', {
-      'email': 'admin@middleware.local',
-      'password': 'admin123',
+      'email': _adminEmail,
+      'password': _adminPassword,
     });
     final admin = {'Authorization': 'Bearer ${login['accessToken']}'};
     final stamp = DateTime.now().millisecondsSinceEpoch;

@@ -1,16 +1,22 @@
 #!/usr/bin/env bash
 # Runs a local Motabiq backend for the app (dev profile, MOI stood in by tool/moi_stub.py).
 #
-#   mobile/yemen_id/tool/dev_stack.sh        # then: flutter run (iOS simulator)
+#   BACKEND_DIR=~/work/authentication_platform tool/dev_stack.sh     # then: flutter run
 #
-# Needs: the local MySQL from the repo's docker-compose (root / 12345678 on :3306) and a
-# built backend jar (./mvnw -DskipTests package). Uses its own database, yemen_cid_dev,
-# so the usual dev database is untouched. Ctrl-C stops both processes.
+# Needs: a checkout of the backend (BACKEND_DIR) with a built jar (./mvnw -DskipTests package)
+# and its local MySQL (the backend's docker-compose / dev profile). Uses its own database,
+# yemen_cid_dev, so the usual dev database is untouched. Ctrl-C stops both processes.
 set -euo pipefail
-ROOT="$(cd "$(dirname "$0")/../../.." && pwd)"
-JAR="$(ls "$ROOT"/target/authentication-middleware-*.jar | head -1)"
+HERE="$(cd "$(dirname "$0")" && pwd)"
+# Default: the app inside the backend repo at mobile/yemen_id.
+BACKEND_DIR="${BACKEND_DIR:-$HERE/../../..}"
+JAR="$(ls "$BACKEND_DIR"/target/authentication-middleware-*.jar 2>/dev/null | head -1 || true)"
+if [ -z "$JAR" ]; then
+  echo "No backend jar under $BACKEND_DIR/target — set BACKEND_DIR and run ./mvnw -DskipTests package there." >&2
+  exit 1
+fi
 
-python3 "$(dirname "$0")/moi_stub.py" &
+python3 "$HERE/moi_stub.py" &
 STUB=$!
 trap 'kill $STUB 2>/dev/null' EXIT
 

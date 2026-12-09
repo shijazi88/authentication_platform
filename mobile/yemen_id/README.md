@@ -1,7 +1,7 @@
 # Yemen ID — the citizen app
 
 Flutter app for iOS and Android, in the MOTABIQ theme (Arabic first, English; light and dark).
-Spec: [`docs/YEMEN_ID_DEVELOPER_SPEC.md`](../../docs/YEMEN_ID_DEVELOPER_SPEC.md) §4, §6, §7.
+Spec: `docs/YEMEN_ID_DEVELOPER_SPEC.md` in the backend repo (`authentication_platform`), §4, §6, §7.
 
 ## What it does
 
@@ -34,11 +34,11 @@ Spec: [`docs/YEMEN_ID_DEVELOPER_SPEC.md`](../../docs/YEMEN_ID_DEVELOPER_SPEC.md)
 ## Run
 
 ```bash
-# 1. a local backend (dev profile, MOI stood in) — from the repo root, once: ./mvnw -DskipTests package
-mobile/yemen_id/tool/dev_stack.sh
+# 1. a local backend (dev profile, MOI stood in) — build it once in the backend repo: ./mvnw -DskipTests package
+BACKEND_DIR=/path/to/authentication_platform tool/dev_stack.sh
 
 # 2. the app on the iOS simulator (talks to http://localhost:8080)
-cd mobile/yemen_id && flutter run
+flutter run
 # Android emulator:  flutter run --dart-define=API_BASE_URL=http://10.0.2.2:8080
 ```
 
