@@ -74,6 +74,14 @@ platform:
       max-starts-per-number-per-day: 5
       # min-nfiq2: CID NFIQ 2 minimum, calibrated in Phase 0 (unset = platform setting)
       # max-tamper-score: send documents to review above this (unset until the SDK's scale is known)
+    consent:
+      ttl-minutes: 10                 # how long a consent waits for the citizen
+      identity-window-minutes: 15     # approved identity available to the provider, then deleted
+      max-biometric-attempts: 3
+      binding-token-minutes: 5        # QR binding token lifetime
+      otp-lock-after: 5               # wrong codes in a row → locked
+      otp-lock-minutes: 15
+      otp-revoke-after: 10            # wrong codes in a row → revoked
 
 management:
   endpoints:

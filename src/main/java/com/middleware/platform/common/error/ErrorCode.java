@@ -35,6 +35,8 @@ public enum ErrorCode {
     BINDING_TOKEN_EXPIRED(1508, HttpStatus.GONE, "The QR code has expired or was already used"),
     ENROLLMENT_ATTEMPTS_EXCEEDED(1509, HttpStatus.TOO_MANY_REQUESTS, "Too many fingerprint attempts. Please try again tomorrow or contact support."),
     ENROLLMENT_EXPIRED(1510, HttpStatus.GONE, "The enrollment has expired. Please start again."),
+    /** Recorded on the consent's transaction when the citizen declines; the provider is not charged. */
+    CONSENT_DECLINED(1511, HttpStatus.CONFLICT, "The customer declined the request"),
 
     // 5xx
     INTERNAL_ERROR(2001, HttpStatus.INTERNAL_SERVER_ERROR, "Internal server error"),

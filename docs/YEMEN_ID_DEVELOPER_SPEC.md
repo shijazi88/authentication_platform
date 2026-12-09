@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | Draft v0.4 — enrollment API built (branch `feature/cid-foundation`); details below match the code |
+| **Status** | Draft v0.5 — enrollment, service-provider consent and the authenticator built (branch `feature/cid-foundation`) |
 | **Date** | 2026-12-09 |
 | **Owner** | Rushd AI × Motabiq |
 | **Builds on** | `authentication-middleware` (Motabiq platform) — see `docs/ARCHITECTURE.md`, `docs/ICD.md`, `docs/PII_ENCRYPTION.md` |
@@ -16,14 +16,14 @@
 | 1 | **Fingerprint only in v1.** Biometric matching uses contactless fingerprints checked by the MOI backend. Face matching moves to Phase 4, when the MOI team adds it | The MOI connector supports fingerprints only (`fingerPosition` + `image`), and returns no match score |
 | 2 | **The SDK vendor converts contactless captures** to the format MOI already accepts (§7.1). A match-rate test against the test registry comes before vendor sign-off (Phase 0) | MOI expects 500 ppi greyscale contact-style images; phone photos fail without conversion |
 | 3 | **Identity data comes from a fresh MOI match at consent time.** Nothing about the citizen's identity is stored | v0.1 returned "verified identity data" with no source for it |
-| 4 | **The QR carries a one-time binding token, not the TOTP secret.** The secret goes straight to the app, encrypted to the device key. Built-in authenticator only in v1 | A secret inside an `otpauth://` QR is visible to the bank and anyone in its path |
+| 4 | **The QR carries a one-time binding token, not the TOTP secret.** The secret goes straight to the app, encrypted to the device key. Built-in authenticator only in v1 | A secret inside an `otpauth://` QR is visible to the provider and anyone in its path |
 | 5 | One set of operation codes (`consent_open`, `auth_otp`, `auth_push`, `auth_bio`, `doc_verify`, `device_rebind`) | §5 and §9 used different names |
 | 6 | **Billing only on success**, in line with today's rule that failed requests are free | v0.1 billed consent on creation and OTP checks on failure |
 | 7 | Error codes are numeric (new `15xx` range, plus `2104`), same envelope as the existing API | v0.1 used text codes |
 | 8 | Verification methods are named by what they are and ranked by strength: `OTP` (1) < `PUSH` (2) < `BIOMETRIC` (3) | "L1/L2/L3" did not follow strength |
 | 9 | A challenge is a **list of steps** (e.g. push, then fingerprint) | High-risk actions need two steps; v0.1 returned one level |
 | 10 | Citizen status check is a `POST` with the national number in the encrypted body | A national number in the URL ends up in Cloudflare and nginx logs |
-| 11 | **JWE is mandatory** on every CID bank call that carries PII | Mandatory for all tenants since 2026-09-27; v0.1 said optional |
+| 11 | **JWE is mandatory** on every CID provider call that carries PII | Mandatory for all tenants since 2026-09-27; v0.1 said optional |
 | 12 | Consent and challenge creation both return `202 Accepted` | v0.1 mixed 201 and 202 |
 | 13 | Replay nonces are kept in a database table | The platform has no Redis (in-memory Caffeine cache only) |
 | 14 | New Phase 0: MOI and Central Bank approvals, SDK match-rate test, infrastructure hardening | Prerequisites for a citizen-facing service |
@@ -42,11 +42,24 @@
 |---|---|---|
 | 18 | The app encrypts PII to a **platform app key** from `GET /app/v1/crypto/key` (§6.1) | Cloudflare ends TLS in front of the platform and would otherwise see national numbers and fingerprints |
 | 19 | Enrollment steps are authorised by an **enrollment token** (shown once at start, sent as `X-Enrollment-Token`); app attestation goes in `X-App-Attestation` | An enrollment id alone must not let anyone else continue someone's enrollment |
-| 20 | Enrollment MOI calls are traced by `moi_request_id` in the MOI call log, not as `transactions` | They are platform cost; a transaction needs a bank and an API credential |
+| 20 | Enrollment MOI calls are traced by `moi_request_id` in the MOI call log, not as `transactions` | They are platform cost; a transaction needs a provider and an API credential |
 | 21 | New tables `cid_enrollments` (§3.9) and `cid_app_keys` (§3.10) | Enrollment sessions and the app key need storage |
 | 22 | `CID-Sig` format pinned down (§6.2): DER ECDSA signature, hex SHA-256 of the body, path including the query | Android Keystore and iOS SecKey both produce DER signatures |
 | 23 | Error codes 1509 (too many fingerprint attempts) and 1510 (enrollment expired) | Needed by the enrollment flow |
 | 24 | Document images are not sent in v1; the app sends the SDK's result only | No retention rule for document images yet (§10) |
+
+### Changes in v0.5 (consent and authenticator built)
+
+| # | Change | Why |
+|---|---|---|
+| 25 | **Service provider**, not bank: consent and authentication serve any Motabiq client — banks, telecom operators, insurers, government services | Other sectors use the same flows |
+| 26 | Sector-neutral consent purposes: `ACCOUNT_OPENING`, `SERVICE_REGISTRATION`, `KYC_UPDATE` **[DECIDE]** final list | Account opening alone fits only banks |
+| 27 | The provider's price is **held** when it asks for consent and kept only on approval; declined, failed, expired and cancelled consents are refunded | Billing only on success, with the money reserved up front like the verify API |
+| 28 | The approved identity stays available to the provider for **15 minutes**, encrypted, then is deleted; it is returned like today's verify response (HTTPS, not JWE) | Providers poll until webhooks exist; response encryption needs the provider's public key (open question) |
+| 29 | QR = `yemenid://bind?t={token}&p={providerCode}`; the token is kept encrypted until claimed so a polling provider can show it again | A single-use QR in a GET response is fragile |
+| 30 | Push sending is a logging stand-in until the FCM/APNs accounts exist; the app sees pending requests in `GET /app/v1/inbox` | Phase 0 dependency |
+| 31 | Webhooks are not built yet; providers poll `GET /api/v1/cid/consents/{id}` | Next step |
+| 32 | Error code 1511 `CONSENT_DECLINED`, recorded on the refunded transaction | Reports show why a consent was not billed |
 
 ---
 
@@ -60,11 +73,11 @@ The new product, the **Yemen ID citizen app**, is a different thing. To avoid co
 |---|---|
 | **MOI backend** | Existing national identity backend reached through the `yemenid` connector |
 | **Yemen ID app** | New mobile app the citizen installs (product name) |
-| **CID platform** | New server-side modules in Motabiq that serve the app and banks |
+| **CID platform** | New server-side modules in Motabiq that serve the app and service providers |
 | **Citizen** | A person with a national number who enrolls in the app |
-| **Bank / tenant** | Existing Motabiq tenant (HTTP Basic credentials, wallet, plan) |
+| **Service provider / tenant** | Existing Motabiq tenant (HTTP Basic credentials, wallet, plan) |
 | **Device key** | Asymmetric key pair generated inside the phone's secure hardware |
-| **Challenge** | A request from a bank asking the citizen to confirm a transaction |
+| **Challenge** | A request from a service provider asking the citizen to confirm a transaction |
 | **Step** | One verification inside a challenge: `OTP`, `PUSH` or `BIOMETRIC` |
 
 ---
@@ -72,9 +85,9 @@ The new product, the **Yemen ID citizen app**, is a different thing. To avoid co
 ## 1. What we are building
 
 1. **Enrollment** — the citizen installs the Yemen ID app, scans the ID document and captures a fingerprint with the phone camera (contactless). The SDK converts the print to the format MOI accepts, and Motabiq verifies it against the MOI backend. Result: an active citizen record bound to one device. There is no SMS step in v1.
-2. **Consent for account opening** — a bank asks to open an account for a national number; the citizen gets a push in the app, approves, and gives a fresh fingerprint. Motabiq matches it at MOI and returns the MOI identity data (projected by the bank's plan) plus a **one-time binding QR** to the bank.
-3. **Authenticator binding** — the bank shows the QR to its customer; the customer scans it with the Yemen ID app. The app receives its TOTP secret directly from Motabiq. The first code typed into the bank channel confirms the binding.
-4. **Transaction authentication** — for later actions (transfers, card issue, limit change…) the bank asks Motabiq to confirm the action. The risk policy decides the steps:
+2. **Consent for onboarding** — a service provider (bank, telecom operator, insurer, government service …) asks for the citizen's consent for a national number; the citizen gets a push in the app, approves, and gives a fresh fingerprint. Motabiq matches it at MOI and returns the MOI identity data (projected by the provider's plan) plus a **one-time binding QR** to the provider.
+3. **Authenticator binding** — the provider shows the QR to its customer; the customer scans it with the Yemen ID app. The app receives its TOTP secret directly from Motabiq. The first code typed into the provider's channel confirms the binding.
+4. **Transaction authentication** — for later actions (transfers, card issue, limit change…) the provider asks Motabiq to confirm the action. The risk policy decides the steps:
 
    | Method | Rank | What the citizen does | Business price name |
    |---|---|---|---|
@@ -82,9 +95,9 @@ The new product, the **Yemen ID citizen app**, is a different thing. To avoid co
    | `PUSH` | 2 | Taps approve in the app; the decision is signed by the device key | L3 Push approval |
    | `BIOMETRIC` | 3 | Gives a fresh contactless fingerprint, matched at MOI (face in Phase 4) | L1 Biometric |
 
-5. **Billing** — each of the above is a billable operation charged to the bank's wallet **only when it succeeds**, using the existing catalog → plan → billing → wallet pipeline.
+5. **Billing** — each of the above is a billable operation charged to the provider's wallet **only when it succeeds**, using the existing catalog → plan → billing → wallet pipeline.
 
-Out of scope for v1: face matching (Phase 4), SMS phone verification, external authenticators such as Google Authenticator, non-bank sectors, offline biometric matching on the phone, web version of the app.
+Out of scope for v1: face matching (Phase 4), SMS phone verification, external authenticators such as Google Authenticator, offline biometric matching on the phone, web version of the app.
 
 ---
 
@@ -111,7 +124,7 @@ flowchart LR
 
     moi["MOI backend<br/>(yemenid connector, fingerprint)"]
     fcm["FCM / APNs / HMS"]
-    bank["Bank systems"]
+    bank["Provider systems"]
 
     app --> appapi
     bank --> bankapi
@@ -131,10 +144,10 @@ flowchart LR
 src/main/java/com/middleware/platform/
 ├── citizenid/     · citizen registry, enrollment, device binding, re-binding
 ├── docverify/     · ID document capture result, OCR fields, authenticity checks
-├── consent/       · bank → citizen consent requests (account opening), binding tokens
+├── consent/       · provider → citizen consent requests, binding tokens
 ├── authn/         · transaction challenges and steps, TOTP secrets, risk policy
 ├── notify/        · push abstraction: FCM, APNs, HMS [DECIDE]
-└── webhook/       · signed outbound events to banks, retries, delivery log
+└── webhook/       · signed outbound events to providers, retries, delivery log
 ```
 
 Reuse, don't rebuild:
@@ -143,12 +156,12 @@ Reuse, don't rebuild:
 |---|---|
 | `gateway` verify orchestrator + `yemenid` connector | Fingerprint match at MOI for enrollment, consent, `BIOMETRIC` steps and re-binding |
 | Image validation + NFIQ 2 (`V20`, `V21`, `V22`) | Format and quality gate on converted contactless prints |
-| `iam` HTTP Basic + IP allowlist | Bank auth on `/api/v1/cid/**` |
-| JWE payload encryption (`docs/PII_ENCRYPTION.md`) | Encrypting PII in bank requests and responses (mandatory) |
-| Field projection / `plan_field_entitlements` | Which MOI identity fields each bank receives after consent |
+| `iam` HTTP Basic + IP allowlist | Provider auth on `/api/v1/cid/**` |
+| JWE payload encryption (`docs/PII_ENCRYPTION.md`) | Encrypting PII in provider requests and responses (mandatory) |
+| Field projection / `plan_field_entitlements` | Which MOI identity fields each provider receives after consent |
 | `transactions` + `billing_events` + `wallet` | Every billable CID action becomes a transaction → billing event → wallet debit |
 | Error envelope (`ErrorCode`, numeric codes) | New `15xx` codes (§11) |
-| Bank-facing message rules | No MOI, HTTP or internal component names in bank-facing errors |
+| Provider-facing message rules (`BankFacingMessages`) | No MOI, HTTP or internal component names in provider- and citizen-facing errors |
 | Audit log | Admin actions on citizen records |
 
 ### 2.2 Infrastructure prerequisites (Phase 0)
@@ -232,11 +245,11 @@ Rule: **one ACTIVE device per citizen** in v1. Binding a new device sets the old
 ### 3.4 `cid_consents`
 | Column | Type | Notes |
 |---|---|---|
-| id | varchar(36) PK | Returned to bank as `consentId` |
-| tenant_id | FK tenants | Requesting bank |
+| id | varchar(36) PK | Returned to the provider as `consentId` |
+| tenant_id | FK tenants | Requesting service provider |
 | citizen_id | FK | |
-| purpose | varchar(30) | `ACCOUNT_OPENING` (v1), later others |
-| bank_reference | varchar(64) | Bank's own ref, echoed back |
+| purpose | varchar(30) | `ACCOUNT_OPENING`, `SERVICE_REGISTRATION`, `KYC_UPDATE` **[DECIDE]** |
+| bank_reference | varchar(64) | Provider's own reference, echoed back |
 | status | varchar(20) | `PENDING`, `APPROVED`, `REJECTED`, `EXPIRED`, `CANCELLED` |
 | reject_reason | varchar(30) | `CITIZEN_DECLINED`, `BIOMETRIC_FAILED` |
 | expires_at | datetime(6) | Default now + 10 min **[DECIDE]** |
@@ -251,7 +264,7 @@ Rule: **one ACTIVE device per citizen** in v1. Binding a new device sets the old
 | Column | Type | Notes |
 |---|---|---|
 | id | varchar(36) PK | |
-| tenant_id, citizen_id | FK | One binding per (bank, citizen) |
+| tenant_id, citizen_id | FK | One binding per (service provider, citizen) |
 | consent_id | FK | Binding is only possible after an approved consent |
 | device_id | FK cid_devices | Device that claimed the binding and holds the secret |
 | secret_enc | varbinary | TOTP secret, envelope-encrypted |
@@ -271,8 +284,8 @@ Rule: **one ACTIVE device per citizen** in v1. Binding a new device sets the old
 | id | varchar(36) PK | `challengeId` |
 | tenant_id, citizen_id | FK | |
 | action_type | varchar(30) | `LOGIN`, `TRANSFER_OWN`, `TRANSFER_SAVED`, `TRANSFER_NEW_BENEFICIARY`, `CARD_ISSUE`, `PIN_CHANGE`, `LIMIT_CHANGE`, `PROFILE_CHANGE`, `OTHER` |
-| requested_method | varchar(10) | What the bank asked for (may be raised by policy) |
-| display_payload | json | What the citizen sees: bank name, amount, currency, beneficiary (masked) |
+| requested_method | varchar(10) | What the provider asked for (may be raised by policy) |
+| display_payload | json | What the citizen sees: provider name, amount, currency, beneficiary (masked) |
 | display_hash | varchar(64) | SHA-256 of canonical display_payload — signed by device ("what you see is what you sign") |
 | bank_reference | varchar(64) | |
 | status | varchar(20) | `PENDING`, `APPROVED`, `REJECTED`, `EXPIRED`, `FAILED` |
@@ -353,7 +366,7 @@ Pass rule (all must hold): document `PASS` · OCR number = entered number · fin
 
 - **One finger per check.** The SDK may capture several fingers in one shot; the app sends only the best-quality finger with its `fingerPosition`. One check = one MOI call. This applies to enrollment, consent, `BIOMETRIC` steps and recovery.
 - No SMS step in v1. Abuse of `enroll/start` is held back by app attestation and rate limits per IP and per national number.
-- The CID NFIQ 2 minimum is a separate setting from the bank-scanner minimum, calibrated on Phase 0 test data, because contactless prints score differently.
+- The CID NFIQ 2 minimum is a separate setting from the fingerprint-scanner minimum, calibrated on Phase 0 test data, because contactless prints score differently.
 - Failure handling: max 3 fingerprint attempts (MOI calls) per 24h per national number, then the enrollment goes to `REVIEW` and new starts return 1509. Bad captures (1003/1004) never reach MOI and do not count.
 - An `ACTIVE` national number cannot start a new enrollment (409) until device change (§4.5) is built; a `SUSPENDED` or `REVOKED` one gets 1502.
 
@@ -374,51 +387,53 @@ Any failure → `FAIL` (retry up to 3 scans); otherwise any review reason → `R
 
 ```mermaid
 sequenceDiagram
-    participant B as Bank
+    participant B as Service provider
     participant M as Motabiq
     participant C as Citizen (app)
     participant MOI as MOI backend
-    B->>M: POST /api/v1/cid/consents (JWE) {nationalNumber, purpose, bankReference}
+    B->>M: POST /api/v1/cid/consents (JWE) {nationalNumber, purpose, reference}
     M->>M: citizen ACTIVE? create consent PENDING
     M-->>B: 202 {consentId, status: PENDING, expiresAt}
-    M->>C: Push "Bank X requests to open an account" (no PII)
+    M->>C: Push "Provider X asks for your consent" (no PII)
     C->>M: GET /app/v1/consents/{id}
     C->>C: Citizen approves → contactless fingerprint → sign with device key
     C->>M: POST /app/v1/consents/{id}/decision {decision, jws, finger (JWE)}
     M->>M: verify JWS with device public key
     M->>MOI: verify(nationalNumber, fingerprint)
     MOI-->>M: MATCH + person data
-    M->>M: project person data by the bank's field entitlements<br/>create binding token · bill consent_open
+    M->>M: project person data by the provider's field entitlements<br/>create binding token · bill consent_open
     M-->>B: webhook consent.approved {consentId, identity (JWE), qrPayload}
     B->>M: (alt) GET /api/v1/cid/consents/{id}
 ```
 
 - On `NO_MATCH` the consent stays `PENDING` and the citizen can retry (max 3 attempts within the expiry). After the third failure: `REJECTED`, `reject_reason = BIOMETRIC_FAILED`.
-- The MOI person data is used once to build the bank's response and is **not stored**.
+- The MOI person data is used once to build the provider's response and is **not stored**.
 - A citizen decline is `REJECTED`, `reject_reason = CITIZEN_DECLINED`. Rejected and expired consents are not billed.
 
 ### 4.3 Authenticator binding (QR)
 
 1. On approval Motabiq creates a binding with a **one-time binding token** (5-min TTL). No TOTP secret exists yet.
-2. The bank receives the QR **payload** (not an image) and renders it only inside an authenticated session (bank app, internet banking, branch screen). Never by email, SMS or chat.
+2. The provider receives the QR **payload** (not an image) and renders it only inside an authenticated session (provider app, internet banking, branch or shop screen). Never by email, SMS or chat.
 3. QR content (only the Yemen ID app understands it; it holds no secret):
    ```
-   yemenid://bind?t={bindingToken}&b={bankShortName}
+   yemenid://bind?t={bindingToken}&p={providerCode}
    ```
 4. The app scans it and calls `POST /app/v1/otp-bindings/claim {token}` (device-signed). Motabiq checks the token is unused, unexpired and belongs to this citizen, then:
    - generates a 160-bit TOTP secret and stores it envelope-encrypted;
    - returns the secret to the app as a JWE encrypted to the device's public key (`ECDH-ES+A256KW`, `A256GCM`);
-   - marks the binding `CLAIMED` and the token dead.
-5. The app stores the secret in Keystore/Keychain and shows the first code. The customer types it in the bank channel → bank calls `POST /api/v1/cid/otp/verify` → binding `ACTIVE`.
+   - marks the binding `CLAIMED` and the token dead;
+   - revokes any older authenticator the citizen had for the same provider.
+   The JWE payload is `{secret (base32), algorithm: SHA1, digits: 6, period: 30}`.
+5. The app stores the secret in Keystore/Keychain and shows the first code. The customer types it in the provider's channel → the provider calls `POST /api/v1/cid/otp/verify` (JWE `{nationalNumber, code}`) → binding `ACTIVE`, `auth_otp` billed. A wrong or reused code is free and returns 422 / 1505; 5 wrong codes in a row lock the authenticator for 15 minutes (423 / 1506), 10 revoke it.
 6. Re-issuing a QR requires a **new citizen approval**.
 
-The bank never sees the secret. External authenticators (Google Authenticator) are out of scope for v1.
+The provider never sees the secret. External authenticators (Google Authenticator) are out of scope for v1.
 
 ### 4.4 Transaction authentication
 
 ```mermaid
 sequenceDiagram
-    participant B as Bank
+    participant B as Service provider
     participant M as Motabiq
     participant C as Citizen (app)
     participant MOI as MOI backend
@@ -434,7 +449,7 @@ sequenceDiagram
             C->>M: POST /app/v1/challenges/{id}/biometric (JWE, device-signed)
             M->>MOI: verify(nationalNumber, fingerprint)
         else OTP
-            Note over B,M: Bank collects the 6-digit code itself
+            Note over B,M: Provider collects the 6-digit code itself
             B->>M: POST /api/v1/cid/otp/verify (JWE) {nationalNumber, code, challengeId}
         end
     end
@@ -444,23 +459,23 @@ sequenceDiagram
 TOTP verification rules (RFC 6238): window ±1 step, reject `step ≤ last_used_step` (replay), 5 failures → binding `LOCKED` for 15 min, 10 → `REVOKED` **[DECIDE]**.
 
 ### 4.5 Device change / recovery
-New phone → full re-verification (document + contactless fingerprint at MOI). Old device `REPLACED`, all its pending challenges `CANCELLED`, banks notified with `citizen.device_changed`. Each active OTP binding gets a **new secret** delivered to the new device (§4.3 step 4); codes from the old phone stop working.
+New phone → full re-verification (document + contactless fingerprint at MOI). Old device `REPLACED`, all its pending challenges `CANCELLED`, providers notified with `citizen.device_changed`. Each active OTP binding gets a **new secret** delivered to the new device (§4.3 step 4); codes from the old phone stop working.
 
 ---
 
-## 5. Bank API — `/api/v1/cid/**`
+## 5. Service provider API — `/api/v1/cid/**`
 
 Same conventions as the existing ICD: HTTP Basic `clientId:clientSecret`, IP allowlist, `X-Request-Id`, JSON UTF-8, error envelope `{errorCode, error, message}`. **JWE is mandatory** (`docs/PII_ENCRYPTION.md`) on every request that carries a national number and on every response that carries identity data; a plain body returns `400 / 1001`.
 
 | Method | Path | Purpose | Billable op |
 |---|---|---|---|
-| POST | `/api/v1/cid/consents` | Ask citizen to approve account opening | `consent_open` (on approval) |
-| GET | `/api/v1/cid/consents/{consentId}` | Status + identity + QR (once approved) | — |
-| POST | `/api/v1/cid/consents/{consentId}/cancel` | Bank cancels a pending request | — |
+| POST | `/api/v1/cid/consents` | Ask the citizen for consent (built) | `consent_open` (held, kept on approval) |
+| GET | `/api/v1/cid/consents/{consentId}` | Status + identity + QR (built) | — |
+| POST | `/api/v1/cid/consents/{consentId}/cancel` | Provider cancels a pending request; refunded (built) | — |
 | POST | `/api/v1/cid/challenges` | Ask for transaction confirmation | per step (§9) |
 | GET | `/api/v1/cid/challenges/{challengeId}` | Poll status | — |
-| POST | `/api/v1/cid/otp/verify` | Verify a 6-digit code | `auth_otp` (when accepted) |
-| POST | `/api/v1/cid/otp-bindings/{id}/revoke` | Bank revokes authenticator binding | — |
+| POST | `/api/v1/cid/otp/verify` | Verify a 6-digit code (built) | `auth_otp` (when accepted) |
+| POST | `/api/v1/cid/otp-bindings/{id}/revoke` | Provider revokes authenticator binding (built) | — |
 | POST | `/api/v1/cid/citizens/status` | Is this citizen enrolled and active? (number in JWE body) | **[DECIDE]** free with a rate limit, or billed |
 
 ### 5.1 Create consent
@@ -476,8 +491,8 @@ Plaintext inside the JWE:
 ```json
 {
   "nationalNumber": "1234-5678-9012",
-  "purpose": "ACCOUNT_OPENING",
-  "bankReference": "ONB-2026-000123",
+  "purpose": "SERVICE_REGISTRATION",
+  "reference": "SIM-2026-000123",
   "requestedFields": ["person.demographics", "person.cards"]
 }
 ```
@@ -489,7 +504,7 @@ Plaintext inside the JWE:
   "expiresAt": "2026-12-09T09:10:00Z"
 }
 ```
-Errors: `404 / 1501`, `423 / 1502`, `409 / 1503`, `402 / 1403` (§11). `requestedFields` can only narrow what the plan allows.
+Errors: `404 / 1501`, `423 / 1502`, `409 / 1503`, `402 / 1403`, `403 / 1202` (plan does not include `CITIZEN_ID/consent_open`), `400 / 1002` (unknown purpose) (§11). `requestedFields` can only narrow what the plan allows. `purpose` is one of `ACCOUNT_OPENING` (bank, wallet or telecom account), `SERVICE_REGISTRATION` (SIM line, insurance policy, utility, government service) or `KYC_UPDATE` (refresh data the provider holds). The plan's `consent_open` price is held in the wallet now and refunded unless the citizen approves.
 
 ### 5.2 Consent result (GET or webhook)
 ```json
@@ -499,15 +514,20 @@ Errors: `404 / 1501`, `423 / 1502`, `409 / 1503`, `402 / 1403` (§11). `requeste
   "decidedAt": "2026-12-09T09:03:12Z",
   "approvalMethod": "FINGERPRINT",
   "evidence": { "signature": "eyJhbGciOiJFUzI1NiJ9…", "deviceId": "0193…" },
-  "identity": { "encryptedPayload": "<JWE of the projected MOI person data>" },
+  "fieldsReleased": ["person.demographics"],
+  "identity": { "person": { "demographics": { "…": "…" } } },
   "authenticator": {
     "bindingId": "0193b2…",
-    "qrPayload": "yemenid://bind?t=…&b=…",
+    "status": "ISSUED",
+    "qrPayload": "yemenid://bind?t=…&p=SABAFON",
     "qrExpiresAt": "2026-12-09T09:08:12Z"
   }
 }
 ```
-`identity` and `qrPayload` are returned **once** (first GET or the webhook, whichever comes first). Later GETs return `authenticator.status` only.
+- `identity` = the MOI answer projected by the provider's plan (the same field rules as the verify API), narrowed by `requestedFields`. It is returned on every GET for **15 minutes** after approval, then deleted.
+- `qrPayload` is returned while the token can still be claimed (5 minutes); after that `authenticator.status` only.
+- A declined consent shows `status: REJECTED`, `rejectReason: CITIZEN_DECLINED` (or `BIOMETRIC_FAILED` after 3 non-matching fingerprints).
+- **Open question:** encrypt `identity` to the provider (needs each provider's public key on file).
 
 ### 5.3 Create challenge
 Plaintext inside the JWE:
@@ -523,7 +543,7 @@ Plaintext inside the JWE:
     "beneficiaryAccount": "****4521",
     "note": "Transfer to new beneficiary"
   },
-  "bankReference": "TRX-88231"
+  "reference": "TRX-88231"
 }
 ```
 ```json
@@ -539,19 +559,19 @@ Plaintext inside the JWE:
   "expiresAt": "2026-12-09T09:05:00Z"
 }
 ```
-The policy can **add or strengthen** steps (here a new beneficiary adds a fingerprint step after the push). It never weakens what the bank asked for.
+The policy can **add or strengthen** steps (here a new beneficiary adds a fingerprint step after the push). It never weakens what the provider asked for.
 
 ### 5.4 Webhooks
 Events: `consent.approved`, `consent.rejected`, `consent.expired`, `challenge.approved`, `challenge.rejected`, `challenge.expired`, `otp_binding.activated`, `otp_binding.locked`, `citizen.device_changed`, `citizen.suspended`.
 
 ```http
-POST {bank webhook url}
+POST {provider webhook url}
 X-Motabiq-Event: challenge.approved
 X-Motabiq-Event-Id: 0193d4…
 X-Motabiq-Timestamp: 1765270992
 X-Motabiq-Signature: v1=hex(HMAC-SHA256(secret, timestamp + "." + body))
 ```
-Retries: 1m, 5m, 15m, 1h, 6h (then dead-letter, visible in portal). Banks must reject timestamps older than 5 min and dedupe by `X-Motabiq-Event-Id`. Banks that cannot receive webhooks poll the GET endpoints.
+Retries: 1m, 5m, 15m, 1h, 6h (then dead-letter, visible in portal). Providers must reject timestamps older than 5 min and dedupe by `X-Motabiq-Event-Id`. Providers that cannot receive webhooks poll the GET endpoints.
 
 ---
 
@@ -586,18 +606,18 @@ Server checks, in order: header well-formed · |ts − now| ≤ 60 s · device `
 | POST | `/app/v1/enroll/{id}/document` | SDK document result, JWE (built) |
 | POST | `/app/v1/enroll/{id}/biometrics` | One converted fingerprint, JWE (built) |
 | POST | `/app/v1/enroll/{id}/device` | Bind device key + push token (built) |
-| GET | `/app/v1/inbox` | Pending consents & challenges |
-| GET | `/app/v1/consents/{id}` | Consent details |
-| POST | `/app/v1/consents/{id}/decision` | Approve/reject with JWS (+ fingerprint on approve) |
+| GET | `/app/v1/inbox` | Pending consents (built); challenges later |
+| GET | `/app/v1/consents/{id}` | Consent details incl. `displayHash` (built) |
+| POST | `/app/v1/consents/{id}/decision` | Approve/reject with JWS (+ fingerprint JWE on approve) (built) |
 | GET | `/app/v1/challenges/{id}` | Challenge details |
 | POST | `/app/v1/challenges/{id}/decision` | `PUSH` step approve/reject with JWS |
 | POST | `/app/v1/challenges/{id}/biometric` | `BIOMETRIC` step fingerprint |
-| POST | `/app/v1/otp-bindings/claim` | Claim a binding token, receive the TOTP secret (JWE to device key) |
+| POST | `/app/v1/otp-bindings/claim` | Claim a binding token, receive the TOTP secret (JWE to device key) (built) |
 | PUT | `/app/v1/device/push-token` | Refresh push token (built, signed) |
 | GET | `/app/v1/history` | Citizen's own consent/approval history |
-| POST | `/app/v1/report` | "I didn't request this" — flags challenge + notifies bank |
+| POST | `/app/v1/report` | "I didn't request this" — flags challenge + notifies the provider |
 
-**Decision JWS** (ES256, `kid` = deviceId), payload:
+**Decision JWS** (ES256 in the standard JOSE format, `kid` = deviceId; must be at most 5 minutes old), payload:
 ```json
 { "typ": "cid-decision", "id": "{consentId|challengeId}", "decision": "APPROVE",
   "displayHash": "sha256…", "method": "PUSH", "iat": 1765270992 }
@@ -623,7 +643,7 @@ Server checks, in order: header well-formed · |ts − now| ≤ 60 s · device `
 
 ### 7.1 Fingerprint output the SDK must produce
 
-The converted image goes through the same server checks as today's bank scanners, so the SDK output must meet them:
+The converted image goes through the same server checks as today's fingerprint scanners, so the SDK output must meet them:
 
 | Rule | Requirement |
 |---|---|
@@ -642,11 +662,11 @@ The converted image goes through the same server checks as today's bank scanners
 |---|---|---|
 | `LOGIN`, balance, statements | Low | `OTP` |
 | `TRANSFER_OWN`, `TRANSFER_SAVED` | Medium | `PUSH` |
-| `TRANSFER_NEW_BENEFICIARY`, amount > bank limit | High | `PUSH`, then `BIOMETRIC` |
+| `TRANSFER_NEW_BENEFICIARY`, amount > provider limit | High | `PUSH`, then `BIOMETRIC` |
 | `CARD_ISSUE`, `PIN_CHANGE`, `LIMIT_CHANGE` | High | `BIOMETRIC` |
 | Device change, recovery, `ACCOUNT_OPENING` | Critical | Full re-verification (document + fingerprint at MOI) |
 
-Rules: methods rank `OTP` (1) < `PUSH` (2) < `BIOMETRIC` (3). Banks can add or strengthen steps; the platform floor can never be lowered.
+Rules: methods rank `OTP` (1) < `PUSH` (2) < `BIOMETRIC` (3). Providers can add or strengthen steps; the platform floor can never be lowered.
 
 ---
 
@@ -678,7 +698,7 @@ insert into service_operations (id, service_id, code, name, default_unit_price, 
 | L3 Push approval | `auth_push` | The citizen answers the push (approve or reject). Expired or undelivered pushes are free |
 | Account opening bundle | `consent_open` | The consent is `APPROVED` (includes the MOI match). Rejected, expired and cancelled consents are free |
 | Document verification (standalone) | `doc_verify` | A check returns a result **[DECIDE]** whether this is sold standalone in v1 |
-| Device re-binding | `device_rebind` | A re-binding succeeds — charged to **[DECIDE]** the citizen's primary bank or platform cost |
+| Device re-binding | `device_rebind` | A re-binding succeeds — charged to **[DECIDE]** the citizen's primary provider or platform cost |
 | Monthly subscription | existing `plans.base_fee_minor` | Monthly per tenant |
 | Setup fee | manual wallet ledger entry (existing admin top-up/adjust flow) | One-time |
 | Volume packages | `plan_entitlements.unit_price_override` + `monthly_quota` | Per plan |
@@ -687,7 +707,7 @@ Implementation notes:
 - Each billable CID action creates a row in the existing `transactions` table (new `operation_id`), so `billing_events.uk_billing_transaction` keeps preventing double charges.
 - A two-step challenge produces one transaction per billed step (e.g. `auth_push` + `auth_bio`).
 - Wallet: reserve with `WalletService.reserve` when the step starts; release the reservation when it ends without success.
-- Enrollment is **free for the citizen**; the MOI cost at enrollment is platform cost **[DECIDE]** (or charged to the first consenting bank via the bundle).
+- Enrollment is **free for the citizen**; the MOI cost at enrollment is platform cost **[DECIDE]** (or charged to the first consenting provider via the bundle).
 - Reports: extend `TenantReportsController` with per-operation counts for the CID service.
 
 ---
@@ -698,18 +718,18 @@ Implementation notes:
 - [ ] Infrastructure prerequisites in §2.2 done (firewall, Full strict TLS, app hostname, rate limits)
 - [ ] All PII at rest encrypted (envelope encryption, master key outside the DB, §2.3); national number searchable only by HMAC hash
 - [ ] No biometric images, templates or MOI identity data stored for CID
-- [ ] TOTP secrets encrypted at rest; never logged; delivered only to the device, encrypted to its key; never seen by the bank
+- [ ] TOTP secrets encrypted at rest; never logged; delivered only to the device, encrypted to its key; never seen by the provider
 - [ ] Binding token one-time, 5-min TTL, dead after the first claim
 - [ ] Device key non-exportable, attestation verified at binding
 - [ ] All decisions signed by the device (JWS) and stored as evidence for disputes
 - [ ] "What you see is what you sign": `display_hash` in signature must match stored challenge
 - [ ] Push contains no PII
 - [ ] Replay protection: nonce + timestamp on app API, `last_used_step` on TOTP, event ID on webhooks
-- [ ] Rate limits: enrollment per national number/IP; OTP verify per binding; challenges per citizen per minute; citizen status checks per bank
+- [ ] Rate limits: enrollment per national number/IP; OTP verify per binding; challenges per citizen per minute; citizen status checks per provider
 - [ ] Finger liveness on every capture; existing image rules + CID NFIQ 2 minimum on every print
-- [ ] Field-level entitlements decide which identity fields each bank receives (reuse projector)
+- [ ] Field-level entitlements decide which identity fields each provider receives (reuse projector)
 - [ ] Full audit trail: who requested, what was shown, who approved, from which device, when
-- [ ] Bank-facing messages never name MOI, HTTP details or internal components
+- [ ] Provider- and citizen-facing messages never name MOI, HTTP details or internal components
 - [ ] Citizen can see their history and report unrecognised requests
 - [ ] Data retention and deletion policy for enrollment document images **[DECIDE]**
 - [ ] Penetration test before pilot
@@ -724,14 +744,15 @@ Same envelope and numbering as the existing API: `{"errorCode": 1501, "error": "
 |---|---|---|---|
 | 404 | 1501 | `CITIZEN_NOT_ENROLLED` | No active Yemen ID for this national number |
 | 423 | 1502 | `CITIZEN_SUSPENDED` | Citizen suspended or revoked |
-| 409 | 1503 | `CONSENT_ALREADY_PENDING` | Same bank already has a pending consent |
-| 409 | 1504 | `NO_ACTIVE_BINDING` | OTP requested but no active authenticator for this bank |
+| 409 | 1503 | `CONSENT_ALREADY_PENDING` | Same provider already has a pending consent |
+| 409 | 1504 | `NO_ACTIVE_BINDING` | OTP requested but no active authenticator for this provider |
 | 422 | 1505 | `OTP_INVALID` | Wrong or reused code |
 | 423 | 1506 | `OTP_LOCKED` | Too many failures |
 | 410 | 1507 | `CHALLENGE_EXPIRED` | Past expiry |
 | 410 | 1508 | `BINDING_TOKEN_EXPIRED` | QR token expired or already claimed |
 | 429 | 1509 | `ENROLLMENT_ATTEMPTS_EXCEEDED` | 3 fingerprint attempts in 24 h for this national number |
 | 410 | 1510 | `ENROLLMENT_EXPIRED` | Enrollment session older than 30 min |
+| 409 | 1511 | `CONSENT_DECLINED` | Recorded on the transaction of a declined consent (refunded) |
 | 400 | 1001 | `BAD_REQUEST` | Existing: plaintext body or undecryptable JWE |
 | 400 | 1003 / 1004 | existing | Fingerprint quality / format rejected (not billed) |
 | 402 | 1403 | `INSUFFICIENT_FUNDS` | Existing wallet rule |
@@ -744,7 +765,7 @@ Same envelope and numbering as the existing API: `{"errorCode": 1501, "error": "
 
 | Item | Target |
 |---|---|
-| Bank API p95 latency (create consent/challenge) | < 500 ms (excl. citizen action) |
+| Service provider API p95 latency (create consent/challenge) | < 500 ms (excl. citizen action) |
 | Push delivery p95 | < 5 s |
 | `BIOMETRIC` step end-to-end p95 | < 4 s after capture (depends on MOI) |
 | Availability | Same SLO as current verify API |
@@ -771,14 +792,14 @@ Same envelope and numbering as the existing API: `{"errorCode": 1501, "error": "
 12. Mobile app: onboarding, document, contactless finger capture, PIN, inbox shell
 13. Admin portal: citizens list, review queue, suspend/revoke
 
-**Phase 2 — Bank consent & binding**
+**Phase 2 — Provider consent & binding**
 14. Migrations: consents, otp_bindings, webhooks
 15. `/api/v1/cid/consents` + app decision with fingerprint + JWS verification + MOI identity projection
 16. Binding token, `otp-bindings/claim`, TOTP secret delivery, `/otp/verify`, lockout
 17. Built-in authenticator in the app
 18. Webhook delivery + retries + portal view
 19. Catalog seed + billing for `consent_open`, `auth_otp`
-20. Pilot with one bank (sandbox → production)
+20. Pilot with one service provider (sandbox → production)
 
 **Phase 3 — Transaction authentication**
 21. Migrations: challenges, challenge steps, risk policies
@@ -786,7 +807,7 @@ Same envelope and numbering as the existing API: `{"errorCode": 1501, "error": "
 23. `PUSH` and `BIOMETRIC` (fingerprint) steps
 24. Billing for `auth_push`, `auth_bio`, `device_rebind`; tenant reports
 25. Device change / recovery flow
-26. Postman collection + ICD update (`docs/ICD.md` new chapter) + bank handover doc
+26. Postman collection + ICD update (`docs/ICD.md` new chapter) + provider handover doc
 27. Security review + pen test
 
 **Phase 4 — Face (when the MOI team adds face matching)**
@@ -805,6 +826,9 @@ Same envelope and numbering as the existing API: `{"errorCode": 1501, "error": "
 6. Who pays the MOI cost at enrollment and at device re-binding.
 7. Consent and challenge expiry times; OTP lockout thresholds.
 8. Is the citizen status check free (rate-limited) or billed?
-9. Pilot bank and target date.
+9. Pilot service provider and target date.
+10. Final list of consent purposes (now `ACCOUNT_OPENING`, `SERVICE_REGISTRATION`, `KYC_UPDATE`) and whether purposes differ by sector.
+11. Should the consent identity be encrypted to the provider? That needs each provider's public key on file.
+12. CID prices per operation (seeded at 0) and which plans include them.
 
 Resolved: no SMS step in v1; one finger per check; JWE mandatory; fingerprint first, face in Phase 4.

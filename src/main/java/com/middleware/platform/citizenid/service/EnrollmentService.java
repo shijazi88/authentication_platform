@@ -1,7 +1,5 @@
 package com.middleware.platform.citizenid.service;
 
-import com.middleware.platform.catalog.domain.ServiceDefinition;
-import com.middleware.platform.catalog.service.CatalogService;
 import com.middleware.platform.citizenid.config.CidEnrollmentProperties;
 import com.middleware.platform.citizenid.crypto.EnvelopeEncryptor;
 import com.middleware.platform.citizenid.crypto.PepperedHasher;
@@ -14,20 +12,11 @@ import com.middleware.platform.citizenid.repo.CidEnrollmentRepository;
 import com.middleware.platform.citizenid.security.AppAttestationVerifier;
 import com.middleware.platform.citizenid.security.CidRateLimiter;
 import com.middleware.platform.common.error.ApplicationException;
-import com.middleware.platform.common.error.BankFacingMessages;
 import com.middleware.platform.common.error.ErrorCode;
 import com.middleware.platform.common.util.Ids;
-import com.middleware.platform.connector.spi.ConnectorRegistry;
-import com.middleware.platform.connector.spi.ConnectorRequest;
-import com.middleware.platform.connector.spi.ConnectorResponse;
-import com.middleware.platform.connector.spi.VerdictNormalizer;
-import com.middleware.platform.gateway.imagecheck.FingerprintImageValidator;
-import com.middleware.platform.gateway.imagecheck.ImageRejectedException;
-import com.middleware.platform.gateway.imagecheck.ImageValidationResult;
 import com.nimbusds.jose.jwk.Curve;
 import com.nimbusds.jose.jwk.ECKey;
 import com.nimbusds.jose.jwk.JWK;
-import io.github.resilience4j.circuitbreaker.CallNotPermittedException;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -61,8 +50,6 @@ public class EnrollmentService {
     static final String OCR_NAME_CONTEXT = "cid_documents.ocr_name";
     static final String OCR_DOB_CONTEXT = "cid_documents.ocr_dob";
     static final String PUSH_TOKEN_CONTEXT = "cid_devices.push_token";
-    private static final String MOI_SERVICE = "YEMEN_ID";
-    private static final String MOI_OPERATION = "verify";
 
     private final CidCitizenRepository citizens;
     private final CidEnrollmentRepository enrollments;
@@ -74,9 +61,7 @@ public class EnrollmentService {
     private final AppAttestationVerifier attestation;
     private final CidRateLimiter rateLimiter;
     private final CidEnrollmentProperties props;
-    private final FingerprintImageValidator imageValidator;
-    private final CatalogService catalog;
-    private final ConnectorRegistry connectors;
+    private final CidFingerprintService fingerprints;
     private final SecureRandom random = new SecureRandom();
 
     // ---------------------------------------------------------------- start
@@ -215,12 +200,8 @@ public class EnrollmentService {
     public FingerprintCheckResponse submitFingerprint(UUID enrollmentId, String token, EncryptedBody body) {
         CidEnrollment e = load(enrollmentId, token);
         requireStatus(e, EnrollmentStatus.DOCUMENT_OK);
-        Map<String, Object> bio = appKeys.decrypt(body == null ? null : body.encryptedPayload());
-        int position = fingerPosition(bio.get("fingerPosition"));
-        String image = str(bio.get("image"));
-        if (image == null || image.isBlank()) {
-            throw new ApplicationException(ErrorCode.VALIDATION_FAILED, "image is required");
-        }
+        CidFingerprintService.Capture capture = CidFingerprintService.capture(
+                appKeys.decrypt(body == null ? null : body.encryptedPayload()));
 
         int max = props.maxFingerprintAttemptsPerDayOrDefault();
         long used = fingerprintAttemptsToday(e.getCitizenId());
@@ -228,28 +209,12 @@ public class EnrollmentService {
             throw new ApplicationException(ErrorCode.ENROLLMENT_ATTEMPTS_EXCEEDED,
                     ErrorCode.ENROLLMENT_ATTEMPTS_EXCEEDED.defaultMessage());
         }
-
-        // Bad captures never reach MOI and never count as an attempt.
-        ImageValidationResult check = imageValidator.validate(image, props.minNfiq2());
-        if (check.rejected()) {
-            ErrorCode code = ImageRejectedException.codeFor(check.reason());
-            log.info("CID enrollment {}: fingerprint rejected before MOI ({})", e.getId(), check.message());
-            throw new ImageRejectedException(code, imageValidator.currentSettings().bankMessage(check.reason()), null);
-        }
+        fingerprints.validate(capture, "enrollment " + e.getId());
 
         CidCitizen citizen = citizens.findById(e.getCitizenId()).orElseThrow();
         String number = encryptor.decrypt(citizen.getNationalNumberEnc(), NUMBER_CONTEXT);
-        Map<String, Object> biometrics = new LinkedHashMap<>();
-        biometrics.put("fingerPosition", position);
-        biometrics.put("image", image);
-        Map<String, Object> payload = new LinkedHashMap<>();
-        payload.put("nationalNumber", number);
-        payload.put("biometrics", biometrics);
-
         UUID requestId = Ids.uuidV7();
-        ConnectorResponse response = callMoi(requestId, payload, e.getId());
-
-        boolean match = "MATCH".equals(VerdictNormalizer.verdictOf(response.payload()));
+        boolean match = fingerprints.match(requestId, null, number, capture, "CID_ENROLLMENT").match();
         e.setFingerprintAttempts(e.getFingerprintAttempts() + 1);
         if (match) {
             e.setStatus(EnrollmentStatus.BIOMETRIC_OK);
@@ -335,26 +300,6 @@ public class EnrollmentService {
         return enrollments.sumFingerprintAttemptsSince(citizenId, Instant.now().minus(Duration.ofDays(1)));
     }
 
-    private ConnectorResponse callMoi(UUID requestId, Map<String, Object> payload, UUID enrollmentId) {
-        ServiceDefinition service = catalog.getServiceByCode(MOI_SERVICE);
-        try {
-            return connectors.require(service.getConnectorKey()).invoke(new ConnectorRequest(
-                    MOI_OPERATION, null, requestId, payload, Map.of("channel", "CID_ENROLLMENT")));
-        } catch (ApplicationException ex) {
-            log.warn("CID enrollment {}: MOI call {} failed: {}", enrollmentId, requestId, ex.getMessage());
-            throw new ApplicationException(ex.getErrorCode(),
-                    BankFacingMessages.forBank(ex.getErrorCode(), ex.getMessage()), ex);
-        } catch (CallNotPermittedException ex) {
-            log.warn("CID enrollment {}: MOI circuit breaker open", enrollmentId);
-            throw new ApplicationException(ErrorCode.CONNECTOR_UNAVAILABLE,
-                    BankFacingMessages.forBank(ErrorCode.CONNECTOR_UNAVAILABLE, null), ex);
-        } catch (RuntimeException ex) {
-            log.error("CID enrollment {}: MOI call {} failed", enrollmentId, requestId, ex);
-            throw new ApplicationException(ErrorCode.CONNECTOR_ERROR,
-                    BankFacingMessages.forBank(ErrorCode.CONNECTOR_ERROR, null), ex);
-        }
-    }
-
     /** A P-256 public key only: a JWK carrying the private part is refused. */
     private static ECKey deviceKey(Map<String, Object> jwk) {
         try {
@@ -366,11 +311,6 @@ public class EnrollmentService {
         }
         throw new ApplicationException(ErrorCode.VALIDATION_FAILED,
                 "publicKeyJwk must be an EC P-256 public key without a private part");
-    }
-
-    private static int fingerPosition(Object raw) {
-        if (raw instanceof Number n && n.intValue() >= 1 && n.intValue() <= 10) return n.intValue();
-        throw new ApplicationException(ErrorCode.VALIDATION_FAILED, "fingerPosition must be 1–10");
     }
 
     private static LocalDate date(Object raw) {

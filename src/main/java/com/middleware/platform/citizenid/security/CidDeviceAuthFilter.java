@@ -30,8 +30,8 @@ import java.util.List;
 @RequiredArgsConstructor
 public class CidDeviceAuthFilter extends OncePerRequestFilter {
 
-    /** Signed app requests carry small JSON bodies; images go through enrollment, not here. */
-    private static final int MAX_BODY_BYTES = 64 * 1024;
+    /** A consent approval carries an encrypted fingerprint; nginx caps bodies at 5 MB too. */
+    private static final int MAX_BODY_BYTES = 5 * 1024 * 1024;
 
     private final CidSignatureVerifier verifier;
     private final ObjectMapper objectMapper;
