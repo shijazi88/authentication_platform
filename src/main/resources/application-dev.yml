@@ -43,3 +43,8 @@ platform:
       base-url: http://localhost:8089/base_path
       bearer-token: dev-token
       timeout-ms: 8000
+
+  # DEV-ONLY keys for the Yemen ID app tables. Never reuse these anywhere else.
+  cid:
+    master-key: ${PLATFORM_CID_MASTER_KEY:MQZ9sH4da5RKvyRvo+XqRH+J9Wo55QK63xFTuyKJwgI=}
+    hash-pepper: ${PLATFORM_CID_HASH_PEPPER:8gdR85DgX6TxTrtskTA9mXQrk4Q6aqlcOXbXqhqs/mw=}

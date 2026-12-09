@@ -53,6 +53,15 @@ platform:
     # NIST NFIQ 2 quality sidecar (nfiq2/ in this repo). Compose: http://nfiq2:8090
     url: ${PLATFORM_NFIQ2_URL:http://localhost:8090}
     timeout-ms: ${PLATFORM_NFIQ2_TIMEOUT_MS:5000}
+  cid:
+    # Yemen ID citizen app — envelope encryption (docs/YEMEN_ID_DEVELOPER_SPEC.md §2.3).
+    # key-provider "env" keeps the master key in the environment: development and test only.
+    # Production CID data uses a cloud KMS provider (or Vault/OpenBao), added before the pilot.
+    key-provider: ${PLATFORM_CID_KEY_PROVIDER:env}
+    master-key-id: ${PLATFORM_CID_MASTER_KEY_ID:env-1}
+    master-key: ${PLATFORM_CID_MASTER_KEY:}          # base64 of 32 random bytes
+    hash-pepper: ${PLATFORM_CID_HASH_PEPPER:}        # base64 of 32+ random bytes
+    data-key-cache-minutes: 5
 
 management:
   endpoints:

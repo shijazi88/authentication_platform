@@ -24,6 +24,15 @@ public enum ErrorCode {
     CONFLICT(1401, HttpStatus.CONFLICT, "Resource conflict"),
     QUOTA_EXCEEDED(1402, HttpStatus.TOO_MANY_REQUESTS, "Quota exceeded"),
     INSUFFICIENT_FUNDS(1403, HttpStatus.PAYMENT_REQUIRED, "Insufficient wallet balance"),
+    // Yemen ID citizen app (docs/YEMEN_ID_DEVELOPER_SPEC.md §11).
+    CITIZEN_NOT_ENROLLED(1501, HttpStatus.NOT_FOUND, "No active Yemen ID for this national number"),
+    CITIZEN_SUSPENDED(1502, HttpStatus.LOCKED, "This Yemen ID is suspended"),
+    CONSENT_ALREADY_PENDING(1503, HttpStatus.CONFLICT, "A consent request for this customer is already pending"),
+    NO_ACTIVE_BINDING(1504, HttpStatus.CONFLICT, "The customer has no active Yemen ID authenticator for this bank"),
+    OTP_INVALID(1505, HttpStatus.UNPROCESSABLE_ENTITY, "The code is not valid"),
+    OTP_LOCKED(1506, HttpStatus.LOCKED, "Too many wrong codes. Please try again later."),
+    CHALLENGE_EXPIRED(1507, HttpStatus.GONE, "The confirmation request has expired"),
+    BINDING_TOKEN_EXPIRED(1508, HttpStatus.GONE, "The QR code has expired or was already used"),
 
     // 5xx
     INTERNAL_ERROR(2001, HttpStatus.INTERNAL_SERVER_ERROR, "Internal server error"),
@@ -32,7 +41,9 @@ public enum ErrorCode {
     // bank would never see errorCode/message. 503 is passed through untouched.
     CONNECTOR_ERROR(2101, HttpStatus.SERVICE_UNAVAILABLE, "Backend connector error"),
     CONNECTOR_TIMEOUT(2102, HttpStatus.SERVICE_UNAVAILABLE, "Backend connector timed out"),
-    CONNECTOR_UNAVAILABLE(2103, HttpStatus.SERVICE_UNAVAILABLE, "Backend connector unavailable");
+    CONNECTOR_UNAVAILABLE(2103, HttpStatus.SERVICE_UNAVAILABLE, "Backend connector unavailable"),
+    /** Yemen ID app: the push provider could not deliver a consent or challenge. Never billed. */
+    PUSH_UNAVAILABLE(2104, HttpStatus.SERVICE_UNAVAILABLE, "The request could not be sent to the customer's phone. Please try again.");
 
     private final int code;
     private final HttpStatus status;
