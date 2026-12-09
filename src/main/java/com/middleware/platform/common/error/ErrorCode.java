@@ -39,6 +39,8 @@ public enum ErrorCode {
     CONSENT_DECLINED(1511, HttpStatus.CONFLICT, "The customer declined the request"),
     /** Recorded on the refunded steps of a confirmation request ended by the platform. */
     CHALLENGE_CANCELLED(1512, HttpStatus.CONFLICT, "The confirmation request was cancelled"),
+    /** A confirmation request needs the customer's approved consent for this provider first. */
+    CONSENT_REQUIRED(1513, HttpStatus.CONFLICT, "The customer has not approved this service provider yet. Ask for their consent first."),
 
     // 5xx
     INTERNAL_ERROR(2001, HttpStatus.INTERNAL_SERVER_ERROR, "Internal server error"),

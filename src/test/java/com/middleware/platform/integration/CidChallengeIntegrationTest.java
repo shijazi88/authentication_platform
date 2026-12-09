@@ -127,6 +127,8 @@ class CidChallengeIntegrationTest {
     void pushThenFingerprint() throws Exception {
         String number = randomNumber();
         CidTestClient.Enrolled device = app.enroll(number);
+        approveConsent(number, device);
+        long start = walletService.balance(tenantId);
 
         Map<String, Object> created = createChallenge(number, "PAYMENT_NEW_RECIPIENT", "PUSH")
                 .then().statusCode(202)
@@ -135,7 +137,7 @@ class CidChallengeIntegrationTest {
                 .body("steps.status", contains("PENDING", "WAITING"))
                 .extract().jsonPath().getMap("$");
         String id = (String) created.get("challengeId");
-        assertThat(walletService.balance(tenantId)).isEqualTo(PRELOAD - PUSH - BIO);   // both held
+        assertThat(walletService.balance(tenantId)).isEqualTo(start - PUSH - BIO);   // both held
 
         CidTestClient.signed(device, "GET", "/app/v1/inbox", "").then().statusCode(200)
                 .body("challenges.challengeId", hasItem(id))
@@ -158,17 +160,19 @@ class CidChallengeIntegrationTest {
                 .body("status", equalTo("APPROVED"))
                 .body("steps.status", contains("APPROVED", "APPROVED"))
                 .body("steps.signature", everyItem(notNullValue()));
-        assertThat(walletService.balance(tenantId)).isEqualTo(PRELOAD - PUSH - BIO);
+        assertThat(walletService.balance(tenantId)).isEqualTo(start - PUSH - BIO);
     }
 
     @Test
-    @DisplayName("a LOGIN challenge is an OTP step completed through the code check")
+    @DisplayName("confirmations need the customer's consent first; a LOGIN challenge is an OTP step completed through the code check")
     void otpStep() throws Exception {
         String number = randomNumber();
         CidTestClient.Enrolled device = app.enroll(number);
+        createChallenge(number, "PAYMENT", null).then().statusCode(409).body("errorCode", equalTo(1513));   // no consent yet
+        String consentId = approveConsent(number, device);
         createChallenge(number, "LOGIN", null).then().statusCode(409).body("errorCode", equalTo(1504));   // no authenticator yet
 
-        byte[] secret = bindAuthenticator(number, device);
+        byte[] secret = claimAuthenticator(consentId, device);
         long afterConsent = walletService.balance(tenantId);
         String id = createChallenge(number, "LOGIN", null).then().statusCode(202)
                 .body("steps.method", contains("OTP")).extract().path("challengeId");
@@ -187,18 +191,20 @@ class CidChallengeIntegrationTest {
     void refunds() throws Exception {
         String number = randomNumber();
         CidTestClient.Enrolled device = app.enroll(number);
+        approveConsent(number, device);
+        long start = walletService.balance(tenantId);
 
         String credential = createChallenge(number, "CREDENTIAL_CHANGE", null).then().statusCode(202)
                 .body("steps.method", contains("BIOMETRIC")).extract().path("challengeId");
         String hash = CidTestClient.signed(device, "GET", "/app/v1/challenges/" + credential, "").path("displayHash");
         decide(device, credential, "REJECT", hash, "BIOMETRIC", null).then().statusCode(200)
                 .body("result", equalTo("REJECTED"));
-        assertThat(walletService.balance(tenantId)).isEqualTo(PRELOAD);   // no MOI verdict → refunded
+        assertThat(walletService.balance(tenantId)).isEqualTo(start);   // no MOI verdict → refunded
 
         String payment = createChallenge(number, "PAYMENT", null).then().statusCode(202).extract().path("challengeId");
         String paymentHash = CidTestClient.signed(device, "GET", "/app/v1/challenges/" + payment, "").path("displayHash");
         decide(device, payment, "REJECT", paymentHash, "PUSH", null).then().statusCode(200);
-        assertThat(walletService.balance(tenantId)).isEqualTo(PRELOAD - PUSH);   // the citizen answered
+        assertThat(walletService.balance(tenantId)).isEqualTo(start - PUSH);   // the citizen answered
 
         String expired = createChallenge(number, "PAYMENT", null).then().statusCode(202).extract().path("challengeId");
         CidChallenge row = challengeRepository.findById(UUID.fromString(expired)).orElseThrow();
@@ -207,7 +213,7 @@ class CidChallengeIntegrationTest {
         assertThat(challengeService.expirePending()).isGreaterThanOrEqualTo(1);
         provider().get("/api/v1/cid/challenges/" + expired).then()
                 .body("status", equalTo("EXPIRED")).body("steps.status", contains("EXPIRED"));
-        assertThat(walletService.balance(tenantId)).isEqualTo(PRELOAD - PUSH);
+        assertThat(walletService.balance(tenantId)).isEqualTo(start - PUSH);
 
         createChallenge(number, "WIRE_EVERYTHING", null).then().statusCode(400).body("errorCode", equalTo(1002));
         provider().contentType(ContentType.JSON)
@@ -243,8 +249,8 @@ class CidChallengeIntegrationTest {
                 objectMapper.writeValueAsString(body));
     }
 
-    /** Consent → approve → claim the QR; returns the TOTP secret the app received. */
-    private byte[] bindAuthenticator(String number, CidTestClient.Enrolled device) throws Exception {
+    /** The provider asks for consent and the citizen approves it with a fingerprint; returns the consent id. */
+    private String approveConsent(String number, CidTestClient.Enrolled device) throws Exception {
         String consentId = provider().contentType(ContentType.JSON)
                 .body(forProvider(Map.of("nationalNumber", number, "purpose", "ACCOUNT_OPENING")))
                 .post("/api/v1/cid/consents").then().statusCode(202).extract().path("consentId");
@@ -257,6 +263,11 @@ class CidChallengeIntegrationTest {
                 objectMapper.writeValueAsString(Map.of("decision", "APPROVE", "jws", jws.serialize(),
                         "fingerprint", app.forApp(Map.of("fingerPosition", 2, "image", CidTestClient.MATCHING_PRINT)))))
                 .then().statusCode(200).body("result", equalTo("APPROVED"));
+        return consentId;
+    }
+
+    /** Claims the consent's authenticator QR; returns the TOTP secret the app received. */
+    private byte[] claimAuthenticator(String consentId, CidTestClient.Enrolled device) throws Exception {
         String qr = provider().get("/api/v1/cid/consents/" + consentId).path("authenticator.qrPayload");
         String token = URI.create(qr).getQuery().split("&")[0].substring(2);
         String encrypted = CidTestClient.signed(device, "POST", "/app/v1/otp-bindings/claim",

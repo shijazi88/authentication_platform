@@ -208,6 +208,8 @@ class CidDeviceChangeIntegrationTest {
         String number = randomNumber();
         CidTestClient.Enrolled oldPhone = app.enroll(number);
         UUID citizenId = citizen(number).getId();
+        bindAuthenticator(number, oldPhone, new String[2]);   // this provider is approved
+        createChallenge(number, "PAYMENT").then().statusCode(202);
 
         Map<String, Object> started = start(number).then().statusCode(201).extract().jsonPath().getMap("$");
         String id = (String) started.get("enrollmentId");
@@ -232,6 +234,9 @@ class CidDeviceChangeIntegrationTest {
         assertThat((List<?>) fresh.response().get("authenticators")).isEmpty();
         CidTestClient.signed(fresh.device(), "GET", "/app/v1/inbox", "").then().statusCode(200);
         CidTestClient.signed(oldPhone, "GET", "/app/v1/inbox", "").then().statusCode(401);
+
+        // A consent given before the revoke does not count for the new enrollment.
+        createChallenge(number, "PAYMENT").then().statusCode(409).body("errorCode", equalTo(1513));
     }
 
     // ------------------------------------------------------------- helpers

@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | Draft v0.11 — backend, portal screens and the first Flutter app built (branch `feature/cid-foundation`); the app runs with a demo ID/fingerprint SDK until the vendor is chosen |
+| **Status** | Draft v0.12 — backend, portal screens and the first Flutter app built (branch `feature/cid-foundation`); the app runs with a demo ID/fingerprint SDK until the vendor is chosen |
 | **Date** | 2026-12-09 |
 | **Owner** | Rushd AI × Motabiq |
 | **Builds on** | `authentication-middleware` (Motabiq platform) — see `docs/ARCHITECTURE.md`, `docs/ICD.md`, `docs/PII_ENCRYPTION.md` |
@@ -123,6 +123,13 @@
 | 63 | The app signs requests and codes with the **server's clock** (from the `Date` header) | Cheap phones often have wrong clocks; the server allows ±60 s |
 | 64 | The ID card / fingerprint **SDK is a seam** (`IdentitySdk`); a demo stands in on dev and test servers until the vendor is chosen | Phase 0 decision pending |
 | 65 | App PIN (6 digits, PBKDF2-SHA256, growing pauses after 5 wrong) + device biometrics; auto-lock after 60 s in the background | §7 local unlock |
+
+### Changes in v0.12 (consent before confirmations)
+
+| # | Change | Why |
+|---|---|---|
+| 66 | A provider may send confirmation requests only to a citizen who has **approved a consent from that provider** since their current enrollment; otherwise `409 / 1513 CONSENT_REQUIRED`, before any price is held | Without it, any MOTABIQ client knowing a national number could push requests to the citizen's phone |
+| 67 | A move to a new phone keeps consents valid (the enrollment date is kept); a fresh enrollment after a revoke does not — every provider asks again | A revoke ends the old relationship |
 
 ---
 
@@ -527,6 +534,7 @@ sequenceDiagram
     M-->>B: GET /api/v1/cid/challenges/{id} (webhooks later)
 ```
 
+- **Consent first:** a provider can send confirmation requests only to a citizen who has approved a consent from that provider since their current enrollment (§4.2); otherwise 409 / 1513, nothing is held or billed.
 - A step's answer is signed over the challenge's `displayHash` **and** the step's `method`.
 - REJECT at any step ends the challenge (`REJECTED`); later steps are `SKIPPED` and refunded.
 - A BIOMETRIC step allows 3 fingerprint attempts; after the third `NO_MATCH` the step and the challenge are `FAILED`.
@@ -663,7 +671,7 @@ Plaintext inside the JWE:
 - The policy can **add or strengthen** steps (here a new recipient adds a fingerprint step after the push). It never weakens what the provider asked for.
 - Every step's price is held now (402 / 1403 if the wallet cannot cover them all; 403 / 1202 if the plan lacks a step's operation).
 - `GET /api/v1/cid/challenges/{id}` returns the same shape; each finished step carries `decidedAt` and, for PUSH and BIOMETRIC, the citizen's signed decision (`signature`).
-- Errors: `404 / 1501`, `423 / 1502`, `409 / 1504` (OTP needed but no authenticator), `400 / 1002` (unknown `actionType` or display field).
+- Errors: `404 / 1501`, `423 / 1502`, `409 / 1513` (the citizen has not approved a consent from this provider since enrolling), `409 / 1504` (OTP needed but no authenticator), `400 / 1002` (unknown `actionType` or display field).
 
 ### 5.4 Webhooks (built)
 
@@ -951,6 +959,7 @@ Same envelope and numbering as the existing API: `{"errorCode": 1501, "error": "
 | 410 | 1510 | `ENROLLMENT_EXPIRED` | Enrollment session older than 30 min |
 | 409 | 1511 | `CONSENT_DECLINED` | Recorded on the transaction of a declined consent (refunded) |
 | 409 | 1512 | `CHALLENGE_CANCELLED` | Recorded on the refunded steps of a challenge cancelled by the platform (e.g. a move to a new phone) |
+| 409 | 1513 | `CONSENT_REQUIRED` | Confirmation requested for a citizen who has not approved a consent from this provider since enrolling |
 | 400 | 1001 | `BAD_REQUEST` | Existing: plaintext body or undecryptable JWE |
 | 400 | 1003 / 1004 | existing | Fingerprint quality / format rejected (not billed) |
 | 402 | 1403 | `INSUFFICIENT_FUNDS` | Existing wallet rule |

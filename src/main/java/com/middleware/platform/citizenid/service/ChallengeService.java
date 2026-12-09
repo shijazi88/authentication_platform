@@ -49,6 +49,7 @@ public class ChallengeService {
 
     private final CidChallengeRepository challenges;
     private final CidChallengeStepRepository steps;
+    private final CidConsentRepository consents;
     private final CidCitizenRepository citizens;
     private final CidDeviceRepository devices;
     private final CidOtpBindingRepository bindings;
@@ -87,6 +88,7 @@ public class ChallengeService {
             default -> throw new ApplicationException(ErrorCode.CITIZEN_NOT_ENROLLED,
                     ErrorCode.CITIZEN_NOT_ENROLLED.defaultMessage());
         }
+        requireConsent(tenant.tenantId(), citizen);
 
         RiskPolicy.Plan plan = RiskPolicy.plan(action, requested);
         if (plan.steps().contains(VerificationMethod.OTP) && bindings
@@ -172,6 +174,20 @@ public class ChallengeService {
                 Map.of("challenge", c.getId().toString(), "method", "OTP"), Map.of("result", "VALID"), null);
         advance(c);
         return step.getTransactionId();
+    }
+
+    /**
+     * Only a provider the citizen has approved may ask them to confirm actions: an approved
+     * consent from this provider since the citizen's current enrollment. A move to a new phone
+     * keeps the enrollment date (consents still count); a fresh enrollment after a revoke does
+     * not (every provider asks again).
+     */
+    private void requireConsent(UUID tenantId, CidCitizen citizen) {
+        Instant since = citizen.getEnrolledAt() == null ? Instant.EPOCH : citizen.getEnrolledAt();
+        if (!consents.existsByTenantIdAndCitizenIdAndStatusAndDecidedAtGreaterThanEqual(
+                tenantId, citizen.getId(), ConsentStatus.APPROVED, since)) {
+            throw new ApplicationException(ErrorCode.CONSENT_REQUIRED, ErrorCode.CONSENT_REQUIRED.defaultMessage());
+        }
     }
 
     // ----------------------------------------------------------- app side

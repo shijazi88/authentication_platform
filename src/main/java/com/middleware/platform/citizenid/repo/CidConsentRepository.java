@@ -25,5 +25,8 @@ public interface CidConsentRepository extends JpaRepository<CidConsent, UUID> {
 
     List<CidConsent> findByCitizenIdAndStatus(UUID citizenId, ConsentStatus status);
 
+    boolean existsByTenantIdAndCitizenIdAndStatusAndDecidedAtGreaterThanEqual(UUID tenantId, UUID citizenId,
+                                                                              ConsentStatus status, Instant since);
+
     List<CidConsent> findByIdentityEncIsNotNullAndDecidedAtBefore(Instant cutoff);
 }
