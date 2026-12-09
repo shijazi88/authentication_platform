@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | Draft v0.9 — enrollment, consent, the authenticator, transaction confirmation, webhooks, the portal screens and device change built (branch `feature/cid-foundation`) |
+| **Status** | Draft v0.10 — enrollment, consent, the authenticator, transaction confirmation, webhooks, the portal screens, device change and push sending built (branch `feature/cid-foundation`); the mobile app is not started |
 | **Date** | 2026-12-09 |
 | **Owner** | Rushd AI × Motabiq |
 | **Builds on** | `authentication-middleware` (Motabiq platform) — see `docs/ARCHITECTURE.md`, `docs/ICD.md`, `docs/PII_ENCRYPTION.md` |
@@ -102,6 +102,17 @@
 | 52 | New event **`citizen.device_changed`** to every provider with an approved consent or an authenticator for the citizen: `{consentIds, bindingId, changedAt}` | A move is a risk signal providers may act on (e.g. a cooling-off period) |
 | 53 | A **`REVOKED`** citizen may enroll again from scratch (`kind: ENROLLMENT`); a **`SUSPENDED`** one still gets 1502 (support reactivates first). Suspending or revoking closes any enrollment or move in progress (`CITIZEN_SUSPENDED` / `CITIZEN_REVOKED`) | Matches what support is told when revoking; a move cannot reactivate a blocked citizen |
 | 54 | `device_rebind` stays unbilled (platform cost, like enrollment) until the [DECIDE] in §9 is settled | No provider asked for the move |
+
+### Changes in v0.10 (push sending built)
+
+| # | Change | Why |
+|---|---|---|
+| 55 | Real push to **FCM (HTTP v1, service account)** and **APNs (HTTP/2, `.p8` token auth)** replaces the logging stand-in (§6.3). Credentials come from mounted files or base64 environment values; a provider without them is skipped | Ready for the Phase 0 accounts; nothing breaks before they exist |
+| 56 | **Push outbox** (`cid_push_messages`, V34): written in the request's transaction, sent **right after commit**, retried after 5 s, 20 s and 1 min on temporary errors | The app never fetches a request that is not saved yet; a rolled-back request sends nothing; restarts lose nothing |
+| 57 | The phone shows **localization keys, not text** (`yid_push_<type>_title/_body`); data carries `type`, `id`, `messageId` only | Nothing about the provider, amount or person on a locked screen; Arabic/English live in the app |
+| 58 | A token the push service rejects (FCM `UNREGISTERED`, APNs `410` / `BadDeviceToken`) is **cleared** until the app sends a new one | Stop sending to dead tokens; support sees "No push token" |
+| 59 | A push never fails the provider's call; **2104 stays reserved** | The app also polls `GET /app/v1/inbox` |
+| 60 | Support sees the last 20 pushes per citizen (type, outcome, reason) in the admin Yemen ID page | "I did not get a notification" tickets |
 
 ---
 
@@ -216,7 +227,7 @@ The citizen app adds a public, citizen-facing surface that carries biometrics. B
 | TLS to origin | Cloudflare **Flexible** (plain HTTP to the droplet) | Cloudflare **Full (strict)** with an origin certificate on nginx |
 | App hostname | — | `app.motabiq.ai` for `/app/v1/**`, with its own Cloudflare rate-limit rules and a bot-check exception for the app (the browser check returns 1010 to non-browser clients) |
 | Rate limiting | None in the application | DB-backed counters in the app (§6) plus Cloudflare rules |
-| Push | None | FCM + APNs accounts (and HMS if decided) |
+| Push | Sending built (§6.3), skipped until configured | A Firebase project + service account (FCM) and an Apple Developer team `.p8` key for the app's bundle id (APNs); HMS if decided |
 | Key management | Column encryption key in the droplet's environment | Envelope encryption with a master key outside the database — options in §2.3 |
 | Capacity | One 2 vCPU / 4 GB droplet, no failover | Size for the pilot's citizen numbers **[DECIDE]**; plan a second droplet behind a load balancer before general release |
 
@@ -381,6 +392,9 @@ The challenge is `APPROVED` when every step is `APPROVED`; it is `REJECTED` or `
 ### 3.11 `webhook_endpoints`, `webhook_deliveries` (built, V32)
 `webhook_endpoints: id, tenant_id, url, secret_enc (column-encrypted), events (json, null = all), active, created_by, created_at, updated_at` ·
 `webhook_deliveries: id, endpoint_id, tenant_id, event_id, event_type, payload, status (PENDING | DELIVERED | DEAD), attempts, next_retry_at, response_code, last_error, created_at, updated_at, delivered_at` — unique per (endpoint, event). Generic tables: other platform events can use them later.
+
+### 3.12 `cid_push_messages` (built, V34)
+One push to one device (outbox). `id` (also sent as `messageId`), `citizen_id`, `device_id`, `type` (`CONSENT`, `CHALLENGE`, `DEVICE_CHANGE_STARTED`, `DEVICE_REPLACED`), `ref_id` (what the app fetches), `provider`, `status` (`PENDING`, `SENDING`, `SENT`, `FAILED`, `SKIPPED`, `EXPIRED`), `attempts`, `next_attempt_at`, `expires_at`, `provider_message_id`, `last_error`, timestamps. No PII; the token stays encrypted on `cid_devices`. Kept 30 days.
 
 ---
 
@@ -746,6 +760,46 @@ Server checks, in order: header well-formed · |ts − now| ≤ 60 s · device `
 
 **Push payload carries no PII** — only `{type, id}`; the app fetches details over the signed API. Types: `CONSENT`, `CHALLENGE`, `DEVICE_CHANGE_STARTED` (to the current phone when a move to another phone starts), `DEVICE_REPLACED` (to the old phone when the move completes).
 
+### 6.3 Push notifications (built)
+
+**Flow.** A service records the push in its own transaction (`cid_push_messages`, §3.12) and it is sent right after commit on a small thread pool, outside any database transaction. A sweeper (every 10 s) retries temporary errors after 5 s, 20 s and 1 min, then marks the push `FAILED`; a push older than its lifetime (10 min for requests, 24 h for security notices) is `EXPIRED` instead of sent. A push never fails the provider's call: the app also polls `GET /app/v1/inbox`.
+
+**Token.** The app sends `{pushProvider, pushToken}` at `enroll/{id}/device` and whenever the push service gives it a new one (`PUT /app/v1/device/push-token`). `pushProvider` is `FCM` (Android, or iOS through Firebase) or `APNS` (iOS directly). A token the service rejects as dead is cleared until the app sends a new one.
+
+**What is sent** (identical meaning on both services; no text, no PII):
+
+| | FCM (HTTP v1) | APNs (HTTP/2) |
+|---|---|---|
+| Endpoint | `POST https://fcm.googleapis.com/v1/projects/{project}/messages:send` | `POST https://api.push.apple.com/3/device/{token}` |
+| Auth | OAuth token from the service account (scope `firebase.messaging`), cached ~55 min | ES256 JWT (`kid` = key id, `iss` = team id) from the `.p8` key, reused 40 min |
+| Visible part | `android.notification.title_loc_key` / `body_loc_key`, `channel_id: yemen_id`, `tag: {id}`; `priority: HIGH`, `ttl`. An `apns` block with the same keys serves iOS apps on FCM | `aps.alert.title-loc-key` / `loc-key`, `sound: default`, `thread-id: yemen_id`; headers `apns-push-type: alert`, `apns-priority: 10`, `apns-expiration`, `apns-id = messageId` |
+| Data | `data: {type, id, messageId}` | top-level `type`, `id`, `messageId` |
+
+The app dedupes on `messageId` (a push may arrive twice after a restart) and always reloads from the signed API — the push only says *look*.
+
+**Localization keys the app must define** (Android string resources and iOS `Localizable.strings`); suggested text:
+
+| Key | English | العربية |
+|---|---|---|
+| `yid_push_consent_title` / `_body` | Approval needed / A service provider is asking for your approval. Open Yemen ID to review. | مطلوب موافقتك / جهة خدمة تطلب موافقتك. افتح تطبيق الهوية اليمنية للمراجعة. |
+| `yid_push_challenge_title` / `_body` | Confirm a request / Please confirm a request from your service provider. | تأكيد طلب / يُرجى تأكيد طلب من جهة الخدمة. |
+| `yid_push_device_change_started_title` / `_body` | Setting up on a new phone / Your Yemen ID is being set up on another phone. If this wasn't you, contact support. | إعداد على هاتف جديد / يجري إعداد هويتك اليمنية على هاتف آخر. إن لم تكن أنت، تواصل مع الدعم. |
+| `yid_push_device_replaced_title` / `_body` | Moved to a new phone / Your Yemen ID now works on your new phone only. | نُقلت إلى هاتف جديد / تعمل هويتك اليمنية الآن على هاتفك الجديد فقط. |
+
+On `DEVICE_REPLACED` the app should also delete its device key and authenticator secrets.
+
+**Configuration** (unset = provider skipped):
+
+| Variable | Value |
+|---|---|
+| `PLATFORM_CID_PUSH_FCM_CREDENTIALS_FILE` or `…_FCM_CREDENTIALS_BASE64` | Firebase service-account JSON (role *Firebase Cloud Messaging API Admin*), as a mounted file or base64 |
+| `PLATFORM_CID_PUSH_FCM_PROJECT_ID` | Optional; defaults to the JSON's `project_id` |
+| `PLATFORM_CID_PUSH_APNS_TEAM_ID`, `…_APNS_KEY_ID`, `…_APNS_BUNDLE_ID` | Apple team id, the `.p8` key's id, the app's bundle id |
+| `PLATFORM_CID_PUSH_APNS_PRIVATE_KEY_FILE` or `…_APNS_PRIVATE_KEY_BASE64` | The `.p8` key |
+| `PLATFORM_CID_PUSH_APNS_ENVIRONMENT` | `production` (default) or `sandbox` for development builds |
+
+HMS (Huawei phones without Google services) is still **[DECIDE]**; HMS devices are recorded as skipped and use the inbox.
+
 ---
 
 ## 7. Mobile app requirements
@@ -760,7 +814,7 @@ Server checks, in order: header well-formed · |ts − now| ≤ 60 s · device `
 | Hardening | Root/jailbreak detection, certificate pinning, no PII in logs or push |
 | Languages | Arabic (RTL, default) + English |
 | Offline | TOTP codes work offline; everything else needs network |
-| Push | FCM + APNs; **[DECIDE]** Huawei HMS for devices without Google services |
+| Push | FCM + APNs (§6.3): send the token at device binding and on refresh, define the localization keys, dedupe on `messageId`, wipe keys on `DEVICE_REPLACED`; **[DECIDE]** Huawei HMS for devices without Google services |
 
 ### 7.1 Fingerprint output the SDK must produce
 
@@ -888,7 +942,7 @@ Same envelope and numbering as the existing API: `{"errorCode": 1501, "error": "
 | 400 | 1001 | `BAD_REQUEST` | Existing: plaintext body or undecryptable JWE |
 | 400 | 1003 / 1004 | existing | Fingerprint quality / format rejected (not billed) |
 | 402 | 1403 | `INSUFFICIENT_FUNDS` | Existing wallet rule |
-| 503 | 2104 | `PUSH_UNAVAILABLE` | Push provider failure (not billed) |
+| 503 | 2104 | `PUSH_UNAVAILABLE` | Reserved: a push failure never fails the provider's call (the app polls its inbox, §6.3) |
 | 503 | 2101–2103 | existing | MOI error / timeout / unavailable (not billed) |
 
 ---
@@ -920,7 +974,7 @@ Same envelope and numbering as the existing API: `{"errorCode": 1501, "error": "
 8. Migrations: citizens, devices, documents, app nonces
 9. Enrollment API + MOI fingerprint verification via existing gateway
 10. Device key binding + attestation verification
-11. Push module (FCM/APNs) + token management
+11. Push module (FCM/APNs) + token management (built; needs the accounts)
 12. Mobile app: onboarding, document, contactless finger capture, PIN, inbox shell
 13. Admin portal: citizens list, review queue, suspend/revoke (built)
 

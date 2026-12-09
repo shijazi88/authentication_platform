@@ -39,11 +39,23 @@ export type CitizenDetail = {
     id: string;
     platform: string;
     pushProvider: string | null;
+    /** False after the push service rejected the token, until the app sends a new one. */
+    hasPushToken: boolean;
     status: string;
     boundAt: string;
     lastSeenAt: string | null;
   }[];
   enrollments: EnrollmentSummary[];
+  /** Last 20 pushes to the citizen's phones (no content — type and outcome only). */
+  notifications: {
+    type: string;
+    provider: string | null;
+    status: "PENDING" | "SENDING" | "SENT" | "FAILED" | "SKIPPED" | "EXPIRED";
+    attempts: number;
+    lastError: string | null;
+    createdAt: string;
+    sentAt: string | null;
+  }[];
 };
 
 export async function getCidCounts(): Promise<CidCounts> {

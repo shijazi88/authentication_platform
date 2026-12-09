@@ -11,6 +11,7 @@ import com.middleware.platform.citizenid.repo.CidCitizenRepository;
 import com.middleware.platform.citizenid.repo.CidDeviceRepository;
 import com.middleware.platform.citizenid.repo.CidEnrollmentRepository;
 import com.middleware.platform.citizenid.repo.CidOtpBindingRepository;
+import com.middleware.platform.citizenid.repo.CidPushMessageRepository;
 import com.middleware.platform.common.error.ApplicationException;
 import com.middleware.platform.common.error.ErrorCode;
 import lombok.RequiredArgsConstructor;
@@ -44,6 +45,7 @@ public class CidAdminService {
     private final CidDeviceRepository devices;
     private final CidEnrollmentRepository enrollments;
     private final CidOtpBindingRepository bindings;
+    private final CidPushMessageRepository pushes;
     private final EnvelopeEncryptor encryptor;
     private final PepperedHasher hasher;
 
@@ -75,11 +77,16 @@ public class CidAdminService {
         return new AdminCitizenDetail(summary(c),
                 devices.findByCitizenIdOrderByBoundAtDesc(id).stream()
                         .map(d -> new AdminCitizenDetail.Device(d.getId(), d.getPlatform().name(),
-                                d.getPushProvider() == null ? null : d.getPushProvider().name(), d.getStatus().name(),
-                                d.getBoundAt(), d.getLastSeenAt()))
+                                d.getPushProvider() == null ? null : d.getPushProvider().name(),
+                                d.getPushTokenEnc() != null, d.getStatus().name(), d.getBoundAt(), d.getLastSeenAt()))
                         .toList(),
                 enrollments.findTop20ByCitizenIdOrderByCreatedAtDesc(id).stream()
-                        .map(e -> enrollment(e, masked)).toList());
+                        .map(e -> enrollment(e, masked)).toList(),
+                pushes.findTop20ByCitizenIdOrderByCreatedAtDesc(id).stream()
+                        .map(p -> new AdminCitizenDetail.Notification(p.getType(),
+                                p.getProvider() == null ? null : p.getProvider().name(), p.getStatus().name(),
+                                p.getAttempts(), p.getLastError(), p.getCreatedAt(), p.getSentAt()))
+                        .toList());
     }
 
     /**

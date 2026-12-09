@@ -29,6 +29,9 @@ import { formatDate, formatRelative } from "@/lib/format";
 
 const CITIZEN_TONE = { ACTIVE: "emerald", PENDING: "amber", SUSPENDED: "amber", REVOKED: "rose" } as const;
 const PAGE_SIZE = 25;
+const PUSH_TONE = {
+  PENDING: "amber", SENDING: "amber", SENT: "emerald", FAILED: "rose", SKIPPED: "neutral", EXPIRED: "neutral",
+} as const;
 
 type Tab = "citizens" | "review";
 
@@ -273,7 +276,12 @@ function CitizenDialog({ id, onClose }: { id: string; onClose: () => void }) {
                 <TBody>
                   {q.data.devices.map((d) => (
                     <Tr key={d.id}>
-                      <Td className="text-xs">{d.platform}{d.pushProvider ? ` · ${d.pushProvider}` : ""}</Td>
+                      <Td className="text-xs">
+                        {d.platform}{d.pushProvider ? ` · ${d.pushProvider}` : ""}
+                        {d.status === "ACTIVE" && !d.hasPushToken && (
+                          <Badge tone="amber" className="ms-2">{t("cid.noPushToken")}</Badge>
+                        )}
+                      </Td>
                       <Td><Badge tone={d.status === "ACTIVE" ? "emerald" : "neutral"}>{t(`cid.deviceStatus.${d.status}`)}</Badge></Td>
                       <Td className="text-xs text-text-muted">{formatDate(d.boundAt)}</Td>
                       <Td className="text-xs text-text-muted">{d.lastSeenAt ? formatRelative(d.lastSeenAt) : "—"}</Td>
@@ -310,6 +318,43 @@ function CitizenDialog({ id, onClose }: { id: string; onClose: () => void }) {
                 ))}
               </TBody>
             </Table>
+          </div>
+
+          <div>
+            <div className="text-sm font-semibold mb-2">{t("cid.notifications")}</div>
+            {q.data.notifications.length ? (
+              <Table>
+                <THead>
+                  <Tr>
+                    <Th>{t("cid.sentAt")}</Th>
+                    <Th>{t("cid.notificationType")}</Th>
+                    <Th>{t("common.status")}</Th>
+                    <Th>{t("cid.note")}</Th>
+                  </Tr>
+                </THead>
+                <TBody>
+                  {q.data.notifications.map((n, i) => (
+                    <Tr key={i}>
+                      <Td className="text-xs text-text-muted">{formatDate(n.createdAt)}</Td>
+                      <Td className="text-xs">
+                        {t(`cid.pushType.${n.type}`, { defaultValue: n.type })}
+                        {n.provider ? <span className="text-text-dim"> · {n.provider}</span> : null}
+                      </Td>
+                      <Td>
+                        <Badge tone={PUSH_TONE[n.status]}>{t(`cid.pushStatus.${n.status}`)}</Badge>
+                      </Td>
+                      <Td className="text-xs text-text-muted">
+                        {n.lastError ? (
+                          <span dir="ltr">{n.lastError}</span>
+                        ) : n.attempts > 1 ? t("cid.attemptsCount", { count: n.attempts }) : "—"}
+                      </Td>
+                    </Tr>
+                  ))}
+                </TBody>
+              </Table>
+            ) : (
+              <p className="text-xs text-text-muted">{t("cid.noNotifications")}</p>
+            )}
           </div>
         </div>
       )}

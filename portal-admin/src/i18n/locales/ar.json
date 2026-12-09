@@ -1165,7 +1165,28 @@
     "kind": {
       "ENROLLMENT": "تسجيل جديد",
       "DEVICE_CHANGE": "نقل إلى هاتف جديد"
-    }
+    },
+    "notifications": "آخر الإشعارات",
+    "noNotifications": "لم تُرسل إشعارات بعد.",
+    "notificationType": "الإشعار",
+    "sentAt": "الوقت",
+    "note": "ملاحظة",
+    "noPushToken": "لا يوجد رمز إشعارات",
+    "pushType": {
+      "CONSENT": "طلب موافقة",
+      "CHALLENGE": "طلب تأكيد",
+      "DEVICE_CHANGE_STARTED": "بدء النقل إلى هاتف جديد",
+      "DEVICE_REPLACED": "تم استبدال الهاتف"
+    },
+    "pushStatus": {
+      "PENDING": "بالانتظار",
+      "SENDING": "جارٍ الإرسال",
+      "SENT": "أُرسل",
+      "FAILED": "فشل",
+      "SKIPPED": "لم يُرسل",
+      "EXPIRED": "انتهت صلاحيته"
+    },
+    "attemptsCount": "المحاولات: {{count}}"
   },
   "tenantWebhooks": {
     "title": "الإشعارات الفورية",

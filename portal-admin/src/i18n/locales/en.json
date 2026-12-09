@@ -1165,7 +1165,28 @@
     "kind": {
       "ENROLLMENT": "New enrollment",
       "DEVICE_CHANGE": "Move to new phone"
-    }
+    },
+    "notifications": "Recent notifications",
+    "noNotifications": "No notifications sent yet.",
+    "notificationType": "Notification",
+    "sentAt": "Time",
+    "note": "Note",
+    "noPushToken": "No push token",
+    "pushType": {
+      "CONSENT": "Consent request",
+      "CHALLENGE": "Confirmation request",
+      "DEVICE_CHANGE_STARTED": "Move to new phone started",
+      "DEVICE_REPLACED": "Phone replaced"
+    },
+    "pushStatus": {
+      "PENDING": "Waiting",
+      "SENDING": "Sending",
+      "SENT": "Sent",
+      "FAILED": "Failed",
+      "SKIPPED": "Not sent",
+      "EXPIRED": "Expired"
+    },
+    "attemptsCount": "Attempts: {{count}}"
   },
   "tenantWebhooks": {
     "title": "Webhooks",

@@ -85,6 +85,25 @@ platform:
     challenge:
       ttl-minutes: 2                  # all steps must be done within this
       max-biometric-attempts: 3       # per BIOMETRIC step
+    push:
+      # Push to the Yemen ID app (spec §6.3). A provider without credentials is
+      # "not configured": its pushes are recorded as SKIPPED and the app still
+      # sees every request in GET /app/v1/inbox.
+      request-ttl-seconds: 600        # consent / confirmation pushes
+      notice-ttl-seconds: 86400       # security notices (move to a new phone)
+      retry-delays: PT5S,PT20S,PT1M   # temporary errors; then FAILED
+      retention-days: 30              # push records kept for support
+      fcm:
+        project-id: ${PLATFORM_CID_PUSH_FCM_PROJECT_ID:}                 # default: the one in the JSON
+        credentials-file: ${PLATFORM_CID_PUSH_FCM_CREDENTIALS_FILE:}     # service-account JSON (mounted secret)
+        credentials-base64: ${PLATFORM_CID_PUSH_FCM_CREDENTIALS_BASE64:}
+      apns:
+        team-id: ${PLATFORM_CID_PUSH_APNS_TEAM_ID:}
+        key-id: ${PLATFORM_CID_PUSH_APNS_KEY_ID:}
+        bundle-id: ${PLATFORM_CID_PUSH_APNS_BUNDLE_ID:}
+        private-key-file: ${PLATFORM_CID_PUSH_APNS_PRIVATE_KEY_FILE:}    # the .p8 key (mounted secret)
+        private-key-base64: ${PLATFORM_CID_PUSH_APNS_PRIVATE_KEY_BASE64:}
+        environment: ${PLATFORM_CID_PUSH_APNS_ENVIRONMENT:production}    # production | sandbox
   webhooks:
     # Provider URLs are reached from servers on the MOI VPN and the Docker network:
     # only public https targets are allowed (SSRF guard). Relax only in dev/test.
