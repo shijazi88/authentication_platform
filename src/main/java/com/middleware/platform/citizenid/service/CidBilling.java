@@ -14,6 +14,9 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
+import java.util.Collection;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.UUID;
 
 /**
@@ -43,6 +46,22 @@ public class CidBilling {
             wallets.assertCanDebit(tenant.tenantId(), e.unitPriceMinor());
         }
         return e;
+    }
+
+    /**
+     * Several operations at once (a challenge's steps): each must be in the plan,
+     * and the wallet must cover them together.
+     */
+    public Map<String, ResolvedEntitlement> checkAll(TenantContext.TenantInfo tenant, Collection<String> operations) {
+        Map<String, ResolvedEntitlement> out = new LinkedHashMap<>();
+        for (String op : operations) {
+            out.put(op, entitlements.resolve(tenant.tenantId(), SERVICE, op));
+        }
+        if (prepaidEnforced && !tenant.walletUnlimited()) {
+            wallets.assertCanDebit(tenant.tenantId(),
+                    out.values().stream().mapToLong(ResolvedEntitlement::unitPriceMinor).sum());
+        }
+        return out;
     }
 
     /** Opens the transaction and holds the price. Joins the caller's database transaction. */

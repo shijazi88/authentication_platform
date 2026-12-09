@@ -2,6 +2,7 @@ package com.middleware.platform.citizenid.api;
 
 import com.middleware.platform.citizenid.dto.*;
 import com.middleware.platform.citizenid.security.CidPrincipal;
+import com.middleware.platform.citizenid.service.ChallengeService;
 import com.middleware.platform.citizenid.service.ConsentService;
 import com.middleware.platform.citizenid.service.OtpBindingService;
 import jakarta.validation.Valid;
@@ -18,11 +19,13 @@ import java.util.UUID;
 public class AppConsentController {
 
     private final ConsentService consents;
+    private final ChallengeService challenges;
     private final OtpBindingService bindings;
 
+    /** Pending consents and challenges, newest first. */
     @GetMapping("/inbox")
     public InboxResponse inbox(@AuthenticationPrincipal CidPrincipal principal) {
-        return consents.inbox(principal);
+        return new InboxResponse(consents.inboxItems(principal), challenges.inboxItems(principal));
     }
 
     @GetMapping("/consents/{id}")
@@ -32,7 +35,7 @@ public class AppConsentController {
 
     @PostMapping("/consents/{id}/decision")
     public ConsentDecisionResponse decide(@AuthenticationPrincipal CidPrincipal principal, @PathVariable UUID id,
-                                          @Valid @RequestBody ConsentDecisionRequest body) {
+                                          @Valid @RequestBody AppDecisionRequest body) {
         return consents.decide(principal, id, body);
     }
 

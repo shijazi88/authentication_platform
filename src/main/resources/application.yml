@@ -82,6 +82,9 @@ platform:
       otp-lock-after: 5               # wrong codes in a row → locked
       otp-lock-minutes: 15
       otp-revoke-after: 10            # wrong codes in a row → revoked
+    challenge:
+      ttl-minutes: 2                  # all steps must be done within this
+      max-biometric-attempts: 3       # per BIOMETRIC step
 
 management:
   endpoints:

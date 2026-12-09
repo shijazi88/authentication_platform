@@ -13,6 +13,7 @@ import com.middleware.platform.citizenid.repo.CidConsentRepository;
 import com.middleware.platform.citizenid.repo.CidDeviceRepository;
 import com.middleware.platform.citizenid.repo.CidOtpBindingRepository;
 import com.middleware.platform.citizenid.security.CidPrincipal;
+import com.middleware.platform.citizenid.security.DecisionSignatures;
 import com.middleware.platform.common.error.ApplicationException;
 import com.middleware.platform.common.error.ErrorCode;
 import com.middleware.platform.common.tenant.TenantContext;
@@ -23,10 +24,6 @@ import com.middleware.platform.iam.service.PiiCryptoService;
 import com.middleware.platform.subscription.dto.ResolvedEntitlement;
 import com.middleware.platform.subscription.service.EntitlementService;
 import com.middleware.platform.transactions.domain.Transaction;
-import com.nimbusds.jose.JWSAlgorithm;
-import com.nimbusds.jose.JWSObject;
-import com.nimbusds.jose.crypto.ECDSAVerifier;
-import com.nimbusds.jose.jwk.ECKey;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -53,7 +50,6 @@ public class ConsentService {
     static final String OP_CONSENT = "consent_open";
     static final String IDENTITY_CONTEXT = "cid_consents.identity";
     private static final int MAX_FIELDS = 20;
-    private static final Duration DECISION_MAX_AGE = Duration.ofMinutes(5);
 
     private final CidConsentRepository consents;
     private final CidCitizenRepository citizens;
@@ -149,13 +145,12 @@ public class ConsentService {
     // ----------------------------------------------------------- app side
 
     @Transactional(readOnly = true)
-    public InboxResponse inbox(CidPrincipal principal) {
-        List<InboxResponse.Item> items = consents.findByCitizenIdAndStatusAndExpiresAtAfterOrderByCreatedAtDesc(
+    public List<InboxResponse.ConsentItem> inboxItems(CidPrincipal principal) {
+        return consents.findByCitizenIdAndStatusAndExpiresAtAfterOrderByCreatedAtDesc(
                         principal.citizenId(), ConsentStatus.PENDING, Instant.now()).stream()
-                .map(c -> new InboxResponse.Item(c.getId(), providerName(c.getTenantId()),
+                .map(c -> new InboxResponse.ConsentItem(c.getId(), providerName(c.getTenantId()),
                         c.getPurpose().name(), c.getExpiresAt()))
                 .toList();
-        return new InboxResponse(items);
     }
 
     @Transactional(readOnly = true)
@@ -170,7 +165,7 @@ public class ConsentService {
      * The citizen's answer, signed by the device. Approving needs a fresh
      * fingerprint; the MOI call is made outside a database transaction.
      */
-    public ConsentDecisionResponse decide(CidPrincipal principal, UUID consentId, ConsentDecisionRequest req) {
+    public ConsentDecisionResponse decide(CidPrincipal principal, UUID consentId, AppDecisionRequest req) {
         CidConsent c = ownConsent(principal, consentId);
         if (c.getStatus() != ConsentStatus.PENDING) {
             throw new ApplicationException(ErrorCode.CONFLICT, "This request is no longer waiting for your answer.");
@@ -183,7 +178,7 @@ public class ConsentService {
             throw new ApplicationException(ErrorCode.VALIDATION_FAILED, "decision must be APPROVE or REJECT");
         }
         CidDevice device = devices.findById(principal.deviceId()).orElseThrow();
-        verifyDecision(req.jws(), device, c, decision);
+        DecisionSignatures.verify(req.jws(), device, c.getId().toString(), decision, c.getDisplayHash(), null);
         c.setApprovalSignature(req.jws());
         c.setApprovalDeviceId(device.getId());
 
@@ -282,36 +277,6 @@ public class ConsentService {
         consents.save(c);
         billing.release(c.getTenantId(), c.getTransactionId(), c.getUnitPriceMinor(), code, message,
                 Map.of("purpose", c.getPurpose().name()));
-    }
-
-    /**
-     * The decision JWS must be ES256 by this device, and name this consent, the same
-     * decision and the same display hash; it must be recent.
-     */
-    private static void verifyDecision(String compact, CidDevice device, CidConsent c, String decision) {
-        try {
-            JWSObject jws = JWSObject.parse(compact);
-            if (!JWSAlgorithm.ES256.equals(jws.getHeader().getAlgorithm())
-                    || !jws.verify(new ECDSAVerifier(ECKey.parse(device.getPublicKeyJwk())))) {
-                throw new ApplicationException(ErrorCode.UNAUTHENTICATED, "Invalid decision signature");
-            }
-            Map<String, Object> p = jws.getPayload().toJSONObject();
-            boolean matches = "cid-decision".equals(p.get("typ"))
-                    && c.getId().toString().equals(p.get("id"))
-                    && decision.equals(p.get("decision"))
-                    && c.getDisplayHash().equals(p.get("displayHash"))
-                    && p.get("iat") instanceof Number iat
-                    && Duration.between(Instant.ofEpochSecond(iat.longValue()), Instant.now()).abs()
-                            .compareTo(DECISION_MAX_AGE) <= 0;
-            if (!matches) {
-                throw new ApplicationException(ErrorCode.UNAUTHENTICATED,
-                        "The signed decision does not match this request");
-            }
-        } catch (ApplicationException e) {
-            throw e;
-        } catch (Exception e) {
-            throw new ApplicationException(ErrorCode.UNAUTHENTICATED, "Invalid decision signature");
-        }
     }
 
     /** "What you see is what you sign": consent id, provider, purpose and fields. */

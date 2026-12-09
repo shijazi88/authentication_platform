@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | Draft v0.5 — enrollment, service-provider consent and the authenticator built (branch `feature/cid-foundation`) |
+| **Status** | Draft v0.6 — enrollment, consent, the authenticator and transaction confirmation built (branch `feature/cid-foundation`) |
 | **Date** | 2026-12-09 |
 | **Owner** | Rushd AI × Motabiq |
 | **Builds on** | `authentication-middleware` (Motabiq platform) — see `docs/ARCHITECTURE.md`, `docs/ICD.md`, `docs/PII_ENCRYPTION.md` |
@@ -61,6 +61,17 @@
 | 31 | Webhooks are not built yet; providers poll `GET /api/v1/cid/consents/{id}` | Next step |
 | 32 | Error code 1511 `CONSENT_DECLINED`, recorded on the refunded transaction | Reports show why a consent was not billed |
 
+### Changes in v0.6 (transaction confirmation built)
+
+| # | Change | Why |
+|---|---|---|
+| 33 | **Sector-neutral action types** (§8): `LOGIN`, `PAYMENT`, `PAYMENT_NEW_RECIPIENT`, `CREDENTIAL_CHANGE`, `LIMIT_CHANGE`, `PROFILE_CHANGE`, `OTHER` **[DECIDE]** final list | The bank-only list (transfers, cards) did not fit telecom, insurance or government services |
+| 34 | Each step's price is **held at creation** and kept only when earned: a code accepted (OTP), the citizen answers (PUSH, approve or reject), MOI gives a verdict (BIOMETRIC). Steps never reached are refunded | Billing only on success, money reserved up front |
+| 35 | One app endpoint answers both PUSH and BIOMETRIC steps: `POST /app/v1/challenges/{id}/decision`; a BIOMETRIC approval carries the fingerprint JWE. The decision JWS includes the step's `method` | One shape for the app; a signature for a push cannot be replayed on a fingerprint step |
+| 36 | An OTP step is completed by `POST /api/v1/cid/otp/verify` with `challengeId`; once any device-signed step exists, OTP is dropped from the plan | A code adds nothing to a signed approval |
+| 37 | Per-provider policy overrides (`cid_risk_policies`, admin screen, amount thresholds) are **not built yet**; a provider raises a single request with `requestedMethod` | Next step if providers need standing rules |
+| 38 | Display fields fixed: `amount`, `currency`, `recipientName`, `recipientAccount`, `note` (each ≤ 128 characters, masked by the provider) | The display hash needs a fixed shape |
+
 ---
 
 ## 0. Naming — read this first
@@ -87,7 +98,7 @@ The new product, the **Yemen ID citizen app**, is a different thing. To avoid co
 1. **Enrollment** — the citizen installs the Yemen ID app, scans the ID document and captures a fingerprint with the phone camera (contactless). The SDK converts the print to the format MOI accepts, and Motabiq verifies it against the MOI backend. Result: an active citizen record bound to one device. There is no SMS step in v1.
 2. **Consent for onboarding** — a service provider (bank, telecom operator, insurer, government service …) asks for the citizen's consent for a national number; the citizen gets a push in the app, approves, and gives a fresh fingerprint. Motabiq matches it at MOI and returns the MOI identity data (projected by the provider's plan) plus a **one-time binding QR** to the provider.
 3. **Authenticator binding** — the provider shows the QR to its customer; the customer scans it with the Yemen ID app. The app receives its TOTP secret directly from Motabiq. The first code typed into the provider's channel confirms the binding.
-4. **Transaction authentication** — for later actions (transfers, card issue, limit change…) the provider asks Motabiq to confirm the action. The risk policy decides the steps:
+4. **Transaction authentication** — for later actions (payments, PIN or password changes, SIM replacement, limit changes…) the provider asks Motabiq to confirm the action. The risk policy decides the steps:
 
    | Method | Rank | What the citizen does | Business price name |
    |---|---|---|---|
@@ -283,11 +294,13 @@ Rule: **one ACTIVE device per citizen** in v1. Binding a new device sets the old
 |---|---|---|
 | id | varchar(36) PK | `challengeId` |
 | tenant_id, citizen_id | FK | |
-| action_type | varchar(30) | `LOGIN`, `TRANSFER_OWN`, `TRANSFER_SAVED`, `TRANSFER_NEW_BENEFICIARY`, `CARD_ISSUE`, `PIN_CHANGE`, `LIMIT_CHANGE`, `PROFILE_CHANGE`, `OTHER` |
+| action_type | varchar(30) | `LOGIN`, `PAYMENT`, `PAYMENT_NEW_RECIPIENT`, `CREDENTIAL_CHANGE`, `LIMIT_CHANGE`, `PROFILE_CHANGE`, `OTHER` (§8) |
 | requested_method | varchar(10) | What the provider asked for (may be raised by policy) |
-| display_payload | json | What the citizen sees: provider name, amount, currency, beneficiary (masked) |
-| display_hash | varchar(64) | SHA-256 of canonical display_payload — signed by device ("what you see is what you sign") |
-| bank_reference | varchar(64) | |
+| display_payload | json | What the citizen sees: `amount`, `currency`, `recipientName`, `recipientAccount`, `note` (masked by the provider) |
+| display_hash | char(64) | SHA-256 of challenge id, provider name, action and the display fields in a fixed order — signed by the device ("what you see is what you sign") |
+| provider_reference | varchar(64) | |
+| policy_raised | boolean | The policy asked for more than the provider did |
+| current_step | int | The step the citizen is on |
 | status | varchar(20) | `PENDING`, `APPROVED`, `REJECTED`, `EXPIRED`, `FAILED` |
 | expires_at | datetime(6) | Default 2 min **[DECIDE]** |
 | created_at, decided_at | datetime(6) | |
@@ -299,16 +312,17 @@ Rule: **one ACTIVE device per citizen** in v1. Binding a new device sets the old
 | challenge_id | FK | |
 | step_order | int | 1, 2 … — steps run in order |
 | method | varchar(10) | `OTP`, `PUSH`, `BIOMETRIC` |
-| status | varchar(20) | `WAITING`, `PENDING`, `APPROVED`, `REJECTED`, `FAILED`, `EXPIRED` |
+| status | varchar(20) | `WAITING`, `PENDING`, `APPROVED`, `REJECTED`, `FAILED`, `EXPIRED`, `SKIPPED` (never reached) |
+| attempts | int | Fingerprint attempts (`BIOMETRIC`, max 3) |
 | signature | text | Device JWS (`PUSH`, `BIOMETRIC`) |
-| moi_tx_id | varchar(36) | FK → transactions, for `BIOMETRIC` |
-| transaction_id | varchar(36) | Billing transaction for this step |
+| transaction_id | varchar(36) | The step's held price; also the MOI call log key for `BIOMETRIC` |
+| unit_price_minor, currency | | The held price |
 | decided_at | datetime(6) | |
 
 The challenge is `APPROVED` when every step is `APPROVED`; it is `REJECTED` or `FAILED` as soon as any step is.
 
 ### 3.7 `cid_risk_policies`
-Per-tenant mapping `action_type → ordered list of methods` (+ amount thresholds). Seeded with the default table in §8. Editable in the admin portal.
+**Not built yet.** Per-provider mapping `action_type → ordered list of methods` (+ amount thresholds), editable in the admin portal, may only raise the defaults in §8. Until then the defaults apply and a provider raises a single request with `requestedMethod`.
 
 ### 3.8 `cid_app_nonces`
 `nonce (PK), device_id, expires_at` — replay protection for the app API (§6). A scheduled job deletes expired rows.
@@ -442,19 +456,25 @@ sequenceDiagram
     M-->>B: 202 {challengeId, steps[], status: PENDING}
     loop each step in order
         alt PUSH
-            M->>C: push → app shows details → approve → JWS over display_hash
-            C->>M: POST /app/v1/challenges/{id}/decision
+            M->>C: push → app shows details → approve → JWS over display_hash + method
+            C->>M: POST /app/v1/challenges/{id}/decision {decision, jws}
         else BIOMETRIC
-            M->>C: push → app opens contactless finger capture
-            C->>M: POST /app/v1/challenges/{id}/biometric (JWE, device-signed)
+            M->>C: push → app shows details and opens contactless finger capture
+            C->>M: POST /app/v1/challenges/{id}/decision {decision, jws, fingerprint (JWE)}
             M->>MOI: verify(nationalNumber, fingerprint)
         else OTP
             Note over B,M: Provider collects the 6-digit code itself
             B->>M: POST /api/v1/cid/otp/verify (JWE) {nationalNumber, code, challengeId}
         end
     end
-    M-->>B: webhook challenge.approved / rejected / expired
+    M-->>B: GET /api/v1/cid/challenges/{id} (webhooks later)
 ```
+
+- A step's answer is signed over the challenge's `displayHash` **and** the step's `method`.
+- REJECT at any step ends the challenge (`REJECTED`); later steps are `SKIPPED` and refunded.
+- A BIOMETRIC step allows 3 fingerprint attempts; after the third `NO_MATCH` the step and the challenge are `FAILED`.
+- An OTP step is answered by the provider: `POST /api/v1/cid/otp/verify` with `{nationalNumber, code, challengeId}`. A challenge that needs OTP is refused with 409 / 1504 when the citizen has no authenticator for this provider.
+- Unfinished challenges expire after 2 minutes **[DECIDE]**; the current step becomes `EXPIRED`, the rest `SKIPPED`, all refunded.
 
 TOTP verification rules (RFC 6238): window ±1 step, reject `step ≤ last_used_step` (replay), 5 failures → binding `LOCKED` for 15 min, 10 → `REVOKED` **[DECIDE]**.
 
@@ -472,8 +492,8 @@ Same conventions as the existing ICD: HTTP Basic `clientId:clientSecret`, IP all
 | POST | `/api/v1/cid/consents` | Ask the citizen for consent (built) | `consent_open` (held, kept on approval) |
 | GET | `/api/v1/cid/consents/{consentId}` | Status + identity + QR (built) | — |
 | POST | `/api/v1/cid/consents/{consentId}/cancel` | Provider cancels a pending request; refunded (built) | — |
-| POST | `/api/v1/cid/challenges` | Ask for transaction confirmation | per step (§9) |
-| GET | `/api/v1/cid/challenges/{challengeId}` | Poll status | — |
+| POST | `/api/v1/cid/challenges` | Ask the citizen to confirm an action (built) | per step, held, kept when earned (§9) |
+| GET | `/api/v1/cid/challenges/{challengeId}` | Status, steps and signatures (built) | — |
 | POST | `/api/v1/cid/otp/verify` | Verify a 6-digit code (built) | `auth_otp` (when accepted) |
 | POST | `/api/v1/cid/otp-bindings/{id}/revoke` | Provider revokes authenticator binding (built) | — |
 | POST | `/api/v1/cid/citizens/status` | Is this citizen enrolled and active? (number in JWE body) | **[DECIDE]** free with a rate limit, or billed |
@@ -529,19 +549,19 @@ Errors: `404 / 1501`, `423 / 1502`, `409 / 1503`, `402 / 1403`, `403 / 1202` (pl
 - A declined consent shows `status: REJECTED`, `rejectReason: CITIZEN_DECLINED` (or `BIOMETRIC_FAILED` after 3 non-matching fingerprints).
 - **Open question:** encrypt `identity` to the provider (needs each provider's public key on file).
 
-### 5.3 Create challenge
+### 5.3 Create challenge (built)
 Plaintext inside the JWE:
 ```json
 {
   "nationalNumber": "1234-5678-9012",
-  "actionType": "TRANSFER_NEW_BENEFICIARY",
+  "actionType": "PAYMENT_NEW_RECIPIENT",
   "requestedMethod": "PUSH",
   "display": {
     "amount": "250000",
     "currency": "YER",
-    "beneficiaryName": "Ahmed S***",
-    "beneficiaryAccount": "****4521",
-    "note": "Transfer to new beneficiary"
+    "recipientName": "Ahmed S***",
+    "recipientAccount": "****4521",
+    "note": "First payment to a new recipient"
   },
   "reference": "TRX-88231"
 }
@@ -551,6 +571,9 @@ Plaintext inside the JWE:
 {
   "challengeId": "0193c1…",
   "status": "PENDING",
+  "actionType": "PAYMENT_NEW_RECIPIENT",
+  "reference": "TRX-88231",
+  "requestedMethod": "PUSH",
   "policyRaised": true,
   "steps": [
     { "order": 1, "method": "PUSH",      "status": "PENDING" },
@@ -559,7 +582,10 @@ Plaintext inside the JWE:
   "expiresAt": "2026-12-09T09:05:00Z"
 }
 ```
-The policy can **add or strengthen** steps (here a new beneficiary adds a fingerprint step after the push). It never weakens what the provider asked for.
+- The policy can **add or strengthen** steps (here a new recipient adds a fingerprint step after the push). It never weakens what the provider asked for.
+- Every step's price is held now (402 / 1403 if the wallet cannot cover them all; 403 / 1202 if the plan lacks a step's operation).
+- `GET /api/v1/cid/challenges/{id}` returns the same shape; each finished step carries `decidedAt` and, for PUSH and BIOMETRIC, the citizen's signed decision (`signature`).
+- Errors: `404 / 1501`, `423 / 1502`, `409 / 1504` (OTP needed but no authenticator), `400 / 1002` (unknown `actionType` or display field).
 
 ### 5.4 Webhooks
 Events: `consent.approved`, `consent.rejected`, `consent.expired`, `challenge.approved`, `challenge.rejected`, `challenge.expired`, `otp_binding.activated`, `otp_binding.locked`, `citizen.device_changed`, `citizen.suspended`.
@@ -606,12 +632,11 @@ Server checks, in order: header well-formed · |ts − now| ≤ 60 s · device `
 | POST | `/app/v1/enroll/{id}/document` | SDK document result, JWE (built) |
 | POST | `/app/v1/enroll/{id}/biometrics` | One converted fingerprint, JWE (built) |
 | POST | `/app/v1/enroll/{id}/device` | Bind device key + push token (built) |
-| GET | `/app/v1/inbox` | Pending consents (built); challenges later |
+| GET | `/app/v1/inbox` | Pending consents and challenges (built) |
 | GET | `/app/v1/consents/{id}` | Consent details incl. `displayHash` (built) |
 | POST | `/app/v1/consents/{id}/decision` | Approve/reject with JWS (+ fingerprint JWE on approve) (built) |
-| GET | `/app/v1/challenges/{id}` | Challenge details |
-| POST | `/app/v1/challenges/{id}/decision` | `PUSH` step approve/reject with JWS |
-| POST | `/app/v1/challenges/{id}/biometric` | `BIOMETRIC` step fingerprint |
+| GET | `/app/v1/challenges/{id}` | Challenge details, steps, `currentMethod`, `displayHash` (built) |
+| POST | `/app/v1/challenges/{id}/decision` | Answer the current `PUSH` or `BIOMETRIC` step with JWS (+ fingerprint JWE for BIOMETRIC) (built) |
 | POST | `/app/v1/otp-bindings/claim` | Claim a binding token, receive the TOTP secret (JWE to device key) (built) |
 | PUT | `/app/v1/device/push-token` | Refresh push token (built, signed) |
 | GET | `/app/v1/history` | Citizen's own consent/approval history |
@@ -658,15 +683,24 @@ The converted image goes through the same server checks as today's fingerprint s
 
 ## 8. Risk policy (default seed for `cid_risk_policies`)
 
-| Action | Risk | Steps (in order) |
-|---|---|---|
-| `LOGIN`, balance, statements | Low | `OTP` |
-| `TRANSFER_OWN`, `TRANSFER_SAVED` | Medium | `PUSH` |
-| `TRANSFER_NEW_BENEFICIARY`, amount > provider limit | High | `PUSH`, then `BIOMETRIC` |
-| `CARD_ISSUE`, `PIN_CHANGE`, `LIMIT_CHANGE` | High | `BIOMETRIC` |
-| Device change, recovery, `ACCOUNT_OPENING` | Critical | Full re-verification (document + fingerprint at MOI) |
+Sector-neutral, so banks, telecom operators, insurers and government services share one list **[DECIDE]**:
 
-Rules: methods rank `OTP` (1) < `PUSH` (2) < `BIOMETRIC` (3). Providers can add or strengthen steps; the platform floor can never be lowered.
+| Action | Examples | Risk | Steps (in order) |
+|---|---|---|---|
+| `LOGIN` | Sign in, view a balance or statement | Low | `OTP` |
+| `PAYMENT` | Payment to a saved recipient, own accounts, bill payment | Medium | `PUSH` |
+| `PAYMENT_NEW_RECIPIENT` | First payment to someone new; an amount above the provider's limit | High | `PUSH`, then `BIOMETRIC` |
+| `CREDENTIAL_CHANGE` | PIN or password change, card issue, SIM replacement | High | `BIOMETRIC` |
+| `LIMIT_CHANGE` | Raising transaction or spending limits | High | `BIOMETRIC` |
+| `PROFILE_CHANGE` | Phone, email or address change | Medium | `PUSH` |
+| `OTHER` | Anything else | Medium | `PUSH` |
+| Device change, recovery, onboarding consent | — | Critical | Full re-verification (document + fingerprint at MOI) |
+
+Rules (built in `RiskPolicy`):
+- Methods rank `OTP` (1) < `PUSH` (2) < `BIOMETRIC` (3).
+- A provider's `requestedMethod` stronger than every default step is added; a weaker one changes nothing. The response says `policyRaised: true` when the steps are stronger than requested.
+- Once a device-signed step exists, `OTP` is dropped.
+- The platform floor can never be lowered.
 
 ---
 
@@ -693,9 +727,9 @@ insert into service_operations (id, service_id, code, name, default_unit_price, 
 
 | Business price level | Operation code | Billed when |
 |---|---|---|
-| L1 Biometric | `auth_bio` | A `BIOMETRIC` step gets a verdict from MOI, same rule as today's fingerprint verification. Bad captures (1003/1004) and MOI errors are free |
+| L1 Biometric | `auth_bio` | Once per `BIOMETRIC` step when MOI has given a verdict: a `MATCH`, or the third `NO_MATCH` (same rule as today's verification, where a non-match is billed). A citizen REJECT before any verdict, bad captures (1003/1004) and MOI errors are free |
 | L2 Authentication | `auth_otp` | A code is accepted. Wrong codes are free |
-| L3 Push approval | `auth_push` | The citizen answers the push (approve or reject). Expired or undelivered pushes are free |
+| L3 Push approval | `auth_push` | The citizen answers the push (approve or reject). Expired, skipped or undelivered pushes are free |
 | Account opening bundle | `consent_open` | The consent is `APPROVED` (includes the MOI match). Rejected, expired and cancelled consents are free |
 | Document verification (standalone) | `doc_verify` | A check returns a result **[DECIDE]** whether this is sold standalone in v1 |
 | Device re-binding | `device_rebind` | A re-binding succeeds — charged to **[DECIDE]** the citizen's primary provider or platform cost |
@@ -802,10 +836,10 @@ Same envelope and numbering as the existing API: `{"errorCode": 1501, "error": "
 20. Pilot with one service provider (sandbox → production)
 
 **Phase 3 — Transaction authentication**
-21. Migrations: challenges, challenge steps, risk policies
-22. `/api/v1/cid/challenges` with the step-based policy engine
-23. `PUSH` and `BIOMETRIC` (fingerprint) steps
-24. Billing for `auth_push`, `auth_bio`, `device_rebind`; tenant reports
+21. Migrations: challenges, challenge steps (built); per-provider risk policies (open)
+22. `/api/v1/cid/challenges` with the step-based policy engine (built)
+23. `PUSH` and `BIOMETRIC` (fingerprint) steps; OTP step through the code check (built)
+24. Billing for `auth_push`, `auth_bio` (built), `device_rebind`; tenant reports
 25. Device change / recovery flow
 26. Postman collection + ICD update (`docs/ICD.md` new chapter) + provider handover doc
 27. Security review + pen test
@@ -830,5 +864,6 @@ Same envelope and numbering as the existing API: `{"errorCode": 1501, "error": "
 10. Final list of consent purposes (now `ACCOUNT_OPENING`, `SERVICE_REGISTRATION`, `KYC_UPDATE`) and whether purposes differ by sector.
 11. Should the consent identity be encrypted to the provider? That needs each provider's public key on file.
 12. CID prices per operation (seeded at 0) and which plans include them.
+13. Final list of action types (§8), and whether providers need standing policy overrides (amount thresholds) or per-request `requestedMethod` is enough.
 
 Resolved: no SMS step in v1; one finger per check; JWE mandatory; fingerprint first, face in Phase 4.

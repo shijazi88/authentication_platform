@@ -60,6 +60,7 @@ public class OtpBindingService {
     private final PepperedHasher hasher;
     private final PiiCryptoService providerCrypto;
     private final CidBilling billing;
+    private final ChallengeService challenges;
     private final CidConsentProperties props;
     private final SecureRandom random = new SecureRandom();
 
@@ -136,13 +137,17 @@ public class OtpBindingService {
      * {@code otpLockAfter} in a row the authenticator locks for a while, after
      * {@code otpRevokeAfter} it is revoked. Failure counters are saved even
      * though the call ends in an error.
+     *
+     * <p>With a {@code challengeId} the code completes that challenge's OTP step and
+     * the price held for the step is kept; without one, the code is billed on its own.
      */
     @Transactional(noRollbackFor = ApplicationException.class)
     public OtpVerifyResponse verify(TenantContext.TenantInfo tenant, EncryptedBody body) {
         Map<String, Object> req = providerCrypto.decrypt(requireJwe(body), tenant.tenantId());
         String number = NationalNumbers.canonical(str(req.get("nationalNumber")));
         String code = str(req.get("code"));
-        ResolvedEntitlement entitlement = billing.check(tenant, OP_OTP);
+        UUID challengeId = uuid(req.get("challengeId"), "challengeId");
+        ResolvedEntitlement entitlement = challengeId == null ? billing.check(tenant, OP_OTP) : null;
 
         CidCitizen citizen = citizens.findByNationalNumberHash(hasher.hash(number))
                 .filter(c -> c.getStatus() == CitizenStatus.ACTIVE)
@@ -152,6 +157,9 @@ public class OtpBindingService {
                         tenant.tenantId(), citizen.getId(), USABLE)
                 .orElseThrow(() -> new ApplicationException(ErrorCode.NO_ACTIVE_BINDING,
                         ErrorCode.NO_ACTIVE_BINDING.defaultMessage()));
+        if (challengeId != null) {
+            challenges.requireOtpStep(tenant.tenantId(), challengeId, citizen.getId());
+        }
 
         Instant now = Instant.now();
         if (binding.getStatus() == BindingStatus.LOCKED) {
@@ -180,10 +188,16 @@ public class OtpBindingService {
         binding.setStatus(BindingStatus.ACTIVE);
         binding.setLastUsedStep(step);
         binding.setFailedAttempts(0);
-        Transaction tx = billing.hold(tenant, OP_OTP, entitlement);
-        billing.succeed(tx.getId(), binding.getId().toString(), 0,
-                Map.of("operation", OP_OTP), Map.of("result", "VALID"), null);
-        return new OtpVerifyResponse("VALID", binding.getId(), binding.getStatus().name(), tx.getId());
+        UUID transactionId;
+        if (challengeId != null) {
+            transactionId = challenges.completeOtpStep(tenant.tenantId(), challengeId, binding.getId());
+        } else {
+            Transaction tx = billing.hold(tenant, OP_OTP, entitlement);
+            billing.succeed(tx.getId(), binding.getId().toString(), 0,
+                    Map.of("operation", OP_OTP), Map.of("result", "VALID"), null);
+            transactionId = tx.getId();
+        }
+        return new OtpVerifyResponse("VALID", binding.getId(), binding.getStatus().name(), transactionId);
     }
 
     @Transactional
@@ -217,6 +231,15 @@ public class OtpBindingService {
                     "Encrypted payload is required; plaintext requests are not accepted");
         }
         return body.encryptedPayload();
+    }
+
+    private static UUID uuid(Object raw, String field) {
+        if (raw == null) return null;
+        try {
+            return UUID.fromString(raw.toString());
+        } catch (IllegalArgumentException e) {
+            throw new ApplicationException(ErrorCode.VALIDATION_FAILED, field + " must be a UUID");
+        }
     }
 
     private static String str(Object o) {
