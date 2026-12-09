@@ -106,6 +106,7 @@ class _AddCodeScreenState extends ConsumerState<AddCodeScreen> {
       appBar: AppBar(
         backgroundColor: Motabiq.deep,
         foregroundColor: Colors.white,
+        systemOverlayStyle: Motabiq.overlayOnDark,
         title: Text(t.scanTitle, style: context.text.titleLarge?.copyWith(color: Colors.white)),
       ),
       body: SafeArea(

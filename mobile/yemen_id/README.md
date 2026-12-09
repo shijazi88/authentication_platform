@@ -58,4 +58,17 @@ SHOT_DIR=/tmp/shots flutter drive --driver=test_driver/integration_test.dart \
 With Xcode 27, build for a specific simulator (`-d <id>`, as `flutter run` does): the generic
 `flutter build ios --simulator` fails in Flutter's architecture check.
 
+To try the app by hand with a provider on the other side, `tool/demo_provider.dart` plays one against
+the dev backend: it sends a consent, hands you the authenticator QR, checks a code you give it, and
+sends a payment to confirm:
+
+```bash
+CID_E2E_URL=http://localhost:8080 NUMBER=<the 12 digits you enrolled> OUT=/tmp/demo \
+  flutter test tool/demo_provider.dart          # then follow the files it writes in /tmp/demo
+```
+
+Android: the whole flow has been run by hand on an Android 14 emulator (Keystore signing and ECDH
+against the dev backend). `flutter drive` did not start on that slow emulator; prefer a recent
+x86_64/arm64 image with enough RAM for the automated flow.
+
 `flutter test tool/render_icons.dart` re-renders the app icon from `assets/brand/motabiq-mark.svg`.

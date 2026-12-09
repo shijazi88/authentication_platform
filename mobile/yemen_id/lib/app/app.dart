@@ -1,6 +1,7 @@
 import 'dart:ui';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
@@ -50,6 +51,11 @@ class _YemenIdAppState extends ConsumerState<YemenIdApp> {
       theme: MotabiqTheme.light(locale),
       darkTheme: MotabiqTheme.dark(locale),
       themeMode: prefs.themeMode,
+      // Status bar icons follow the theme; dark screens (welcome, scanner) override it.
+      builder: (context, child) => AnnotatedRegion<SystemUiOverlayStyle>(
+        value: Theme.of(context).brightness == Brightness.dark ? Motabiq.overlayOnDark : Motabiq.overlayOnLight,
+        child: child!,
+      ),
     );
   }
 }

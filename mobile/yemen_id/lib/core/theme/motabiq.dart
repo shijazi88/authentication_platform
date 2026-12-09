@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 /// The MOTABIQ palette, as in the admin and client portals.
 class Motabiq {
@@ -27,6 +28,18 @@ class Motabiq {
     begin: AlignmentDirectional.topStart,
     end: AlignmentDirectional.bottomEnd,
     colors: [navy, azure],
+  );
+
+  /// Status bar over light / dark content: transparent, icons in contrast.
+  static const overlayOnLight = SystemUiOverlayStyle(
+    statusBarColor: Color(0x00000000),
+    statusBarIconBrightness: Brightness.dark,
+    statusBarBrightness: Brightness.light,
+  );
+  static const overlayOnDark = SystemUiOverlayStyle(
+    statusBarColor: Color(0x00000000),
+    statusBarIconBrightness: Brightness.light,
+    statusBarBrightness: Brightness.dark,
   );
 
   static const deepGradient = LinearGradient(
