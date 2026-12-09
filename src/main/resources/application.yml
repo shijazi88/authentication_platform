@@ -62,6 +62,18 @@ platform:
     master-key: ${PLATFORM_CID_MASTER_KEY:}          # base64 of 32 random bytes
     hash-pepper: ${PLATFORM_CID_HASH_PEPPER:}        # base64 of 32+ random bytes
     data-key-cache-minutes: 5
+    attestation:
+      # required: refuse every app until Play Integrity / App Attest checks exist.
+      # off: accept without checking — development and test only.
+      mode: ${PLATFORM_CID_ATTESTATION_MODE:required}
+    enrollment:
+      ttl-minutes: 30
+      max-document-attempts: 3
+      max-fingerprint-attempts-per-day: 3
+      max-starts-per-ip-per-hour: 10
+      max-starts-per-number-per-day: 5
+      # min-nfiq2: CID NFIQ 2 minimum, calibrated in Phase 0 (unset = platform setting)
+      # max-tamper-score: send documents to review above this (unset until the SDK's scale is known)
 
 management:
   endpoints:

@@ -63,10 +63,11 @@ public class GlobalExceptionHandler {
     private ResponseEntity<ApiError> build(ErrorCode ec, String message, HttpServletRequest req,
                                            List<ApiError.FieldError> fieldErrors) {
         String requestId = (String) req.getAttribute("X-Request-Id");
-        // Bank-facing API: never expose provider names, HTTP statuses or
-        // infrastructure terms. The internal text is already logged above and
-        // kept on the transaction for support.
-        if (req.getRequestURI() != null && req.getRequestURI().startsWith("/api/")) {
+        // Bank-facing API and the citizen app: never expose provider names, HTTP
+        // statuses or infrastructure terms. The internal text is already logged
+        // above and kept on the transaction for support.
+        String uri = req.getRequestURI();
+        if (uri != null && (uri.startsWith("/api/") || uri.startsWith("/app/"))) {
             message = BankFacingMessages.forBank(ec, message);
         }
         ApiError body = new ApiError(

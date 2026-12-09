@@ -40,9 +40,9 @@ public class CidCitizen {
     @Column(name = "enrollment_level", nullable = false, length = 20)
     private EnrollmentLevel enrollmentLevel;
 
-    /** {@code transactions.id} of the MOI match made at enrollment. */
-    @Column(name = "moi_verification_tx_id")
-    private UUID moiVerificationTxId;
+    /** Request id of the MOI match made at enrollment; find the raw call in the MOI call log. */
+    @Column(name = "moi_request_id")
+    private UUID moiRequestId;
 
     @Enumerated(EnumType.STRING)
     @Column(name = "doc_check_result", length = 20)

@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | Draft v0.3 — v0.1 review fixes, no SMS step, one finger per check, key-management options |
+| **Status** | Draft v0.4 — enrollment API built (branch `feature/cid-foundation`); details below match the code |
 | **Date** | 2026-12-09 |
 | **Owner** | Rushd AI × Motabiq |
 | **Builds on** | `authentication-middleware` (Motabiq platform) — see `docs/ARCHITECTURE.md`, `docs/ICD.md`, `docs/PII_ENCRYPTION.md` |
@@ -35,6 +35,18 @@
 | 15 | **No SMS step in v1.** Enrollment no longer verifies a phone number, and no phone number is stored | Team decision; identity is proven by the document check plus the MOI fingerprint match, and the device by attestation |
 | 16 | **One finger per check.** Every fingerprint check (enrollment, consent, `BIOMETRIC` step, recovery) sends one finger, so one MOI call | 1:1 verification against the national number needs only one finger |
 | 17 | Key management decided (§2.3): option A for dev/test; production on a cloud KMS, or self-hosted Vault/OpenBao if regulators require keys on our own infrastructure | Open question from v0.2 |
+
+### Changes in v0.4 (enrollment API built)
+
+| # | Change | Why |
+|---|---|---|
+| 18 | The app encrypts PII to a **platform app key** from `GET /app/v1/crypto/key` (§6.1) | Cloudflare ends TLS in front of the platform and would otherwise see national numbers and fingerprints |
+| 19 | Enrollment steps are authorised by an **enrollment token** (shown once at start, sent as `X-Enrollment-Token`); app attestation goes in `X-App-Attestation` | An enrollment id alone must not let anyone else continue someone's enrollment |
+| 20 | Enrollment MOI calls are traced by `moi_request_id` in the MOI call log, not as `transactions` | They are platform cost; a transaction needs a bank and an API credential |
+| 21 | New tables `cid_enrollments` (§3.9) and `cid_app_keys` (§3.10) | Enrollment sessions and the app key need storage |
+| 22 | `CID-Sig` format pinned down (§6.2): DER ECDSA signature, hex SHA-256 of the body, path including the query | Android Keystore and iOS SecKey both produce DER signatures |
+| 23 | Error codes 1509 (too many fingerprint attempts) and 1510 (enrollment expired) | Needed by the enrollment flow |
+| 24 | Document images are not sent in v1; the app sends the SDK's result only | No retention rule for document images yet (§10) |
 
 ---
 
@@ -191,7 +203,7 @@ All IDs `varchar(36)` UUID v7, timestamps `datetime(6)`, InnoDB, utf8mb4 — sam
 | national_number_enc | varbinary | Encrypted national number (envelope encryption, §2.3) |
 | status | varchar(20) | `PENDING`, `ACTIVE`, `SUSPENDED`, `REVOKED` |
 | enrollment_level | varchar(20) | `DOC_FINGER` in v1; `DOC_FACE_FINGER` from Phase 4 |
-| moi_verification_tx_id | varchar(36) | FK → existing transactions (the enrollment MOI match) |
+| moi_request_id | varchar(36) | Request id of the enrollment MOI match; the raw call is in the MOI call log (`/admin/moi-credentials/calls?transactionId=…`) |
 | doc_check_result | varchar(20) | `PASS`, `FAIL`, `REVIEW` |
 | enrolled_at, updated_at | datetime(6) | |
 
@@ -288,7 +300,26 @@ Per-tenant mapping `action_type → ordered list of methods` (+ amount threshold
 ### 3.8 `cid_app_nonces`
 `nonce (PK), device_id, expires_at` — replay protection for the app API (§6). A scheduled job deletes expired rows.
 
-### 3.9 `webhook_endpoints`, `webhook_deliveries`
+### 3.9 `cid_enrollments` (built, V29)
+| Column | Type | Notes |
+|---|---|---|
+| id | varchar(36) PK | `enrollmentId` |
+| citizen_id | FK | The `PENDING` citizen being enrolled |
+| token_hash | char(64) | SHA-256 of the enrollment token; the token itself is shown once |
+| status | varchar(20) | `STARTED`, `DOCUMENT_OK`, `BIOMETRIC_OK`, `COMPLETED`, `REVIEW`, `FAILED` |
+| document_id | FK cid_documents | The passing document |
+| document_attempts | int | Max 3 per enrollment, then `FAILED` |
+| fingerprint_attempts | int | MOI calls by this enrollment; summed per citizen over 24 h (max 3, then `REVIEW`) |
+| moi_request_id | varchar(36) | Request id of the MOI `MATCH` |
+| failure_reason | varchar(40) | e.g. `DOCUMENT_ATTEMPTS`, `FINGERPRINT_ATTEMPTS`, `SDK_REVIEW` |
+| client_ip | varchar(64) | |
+| expires_at | datetime(6) | Start + 30 min |
+| created_at, updated_at, completed_at | datetime(6) | |
+
+### 3.10 `cid_app_keys` (built, V29)
+`kid (PK), public_jwk, private_key_enc (PKCS#8, envelope-encrypted), status (ACTIVE | RETIRED), created_at, retired_at`. RSA-3072, created on first use. Retired keys still decrypt until apps have refreshed.
+
+### 3.11 `webhook_endpoints`, `webhook_deliveries`
 `endpoints: id, tenant_id, url, secret_enc, active` · `deliveries: id, endpoint_id, event_id, event_type, payload, attempt, status, next_retry_at, response_code`.
 
 ---
@@ -302,10 +333,11 @@ sequenceDiagram
     participant C as Citizen (app)
     participant M as Motabiq /app/v1
     participant MOI as MOI backend
-    C->>M: POST /app/v1/enroll/start {nationalNumber} (JWE)
-    M-->>C: enrollmentId
+    C->>M: GET /app/v1/crypto/key
+    C->>M: POST /app/v1/enroll/start {nationalNumber} (JWE) + X-App-Attestation
+    M-->>C: enrollmentId + enrollmentToken (shown once)
     C->>C: Scan ID card front/back (SDK: OCR, MRZ, tamper)
-    C->>M: POST /enroll/{id}/document {images, sdkResult}
+    C->>M: POST /enroll/{id}/document {SDK result} (JWE) + X-Enrollment-Token
     M->>M: OCR number == entered number? doc checks
     C->>C: Contactless finger capture (SDK: finger liveness, quality,<br/>convert to 500 ppi greyscale WSQ/PNG, pick the best finger)
     C->>M: POST /enroll/{id}/biometrics {fingerPosition, image} (JWE)
@@ -322,7 +354,21 @@ Pass rule (all must hold): document `PASS` · OCR number = entered number · fin
 - **One finger per check.** The SDK may capture several fingers in one shot; the app sends only the best-quality finger with its `fingerPosition`. One check = one MOI call. This applies to enrollment, consent, `BIOMETRIC` steps and recovery.
 - No SMS step in v1. Abuse of `enroll/start` is held back by app attestation and rate limits per IP and per national number.
 - The CID NFIQ 2 minimum is a separate setting from the bank-scanner minimum, calibrated on Phase 0 test data, because contactless prints score differently.
-- Failure handling: max 3 attempts per 24h per national number, then `REVIEW` queue in the admin portal.
+- Failure handling: max 3 fingerprint attempts (MOI calls) per 24h per national number, then the enrollment goes to `REVIEW` and new starts return 1509. Bad captures (1003/1004) never reach MOI and do not count.
+- An `ACTIVE` national number cannot start a new enrollment (409) until device change (§4.5) is built; a `SUSPENDED` or `REVOKED` one gets 1502.
+
+**Document step (built).** The app sends the SDK's result; the platform applies its own rules:
+
+| Field (in the JWE) | Rule |
+|---|---|
+| `sdkVerdict` (`PASS` / `FAIL` / `REVIEW`, required) | `FAIL` → `SDK_REJECTED`; `REVIEW` → review |
+| `ocrNationalNumber` | Must equal the entered number (by hash) → else `NUMBER_MISMATCH` / `NUMBER_UNREADABLE` |
+| `expiryDate` (`YYYY-MM-DD`) | In the past → `DOCUMENT_EXPIRED` |
+| `mrzValid` | `false` → `MRZ_INVALID` |
+| `tamperScore` | Above `platform.cid.enrollment.max-tamper-score` → review (unset until the SDK's scale is known) |
+| `ocrName`, `ocrDob` | Stored envelope-encrypted |
+
+Any failure → `FAIL` (retry up to 3 scans); otherwise any review reason → `REVIEW` (stops, admin queue); else `PASS`.
 
 ### 4.2 Account opening consent
 
@@ -513,18 +559,33 @@ Retries: 1m, 5m, 15m, 1h, 6h (then dead-letter, visible in portal). Banks must r
 
 Separate security chain from `/api/v1` and `/admin`.
 
-- **Before enrollment**: anonymous + app attestation token (Play Integrity / App Attest) + rate limits per IP and per national number.
-- **After enrollment**: every request signed by the device key:
-  `Authorization: CID-Sig keyId={deviceId}, ts={unix}, nonce={uuid}, sig={base64url(ECDSA-P256(method\npath\nts\nnonce\nsha256(body)))}`
-  Server checks: device `ACTIVE`, |ts − now| ≤ 60s, nonce unused (`cid_app_nonces`, 5 min), signature valid.
-- Biometrics and national numbers travel as JWE, as on the bank API.
+- **Before enrollment**: anonymous + app attestation token (`X-App-Attestation`: Play Integrity / App Attest) + rate limits per IP (10/hour) and per national number (5/day). Later enrollment steps also need `X-Enrollment-Token`.
+- **After enrollment**: every request signed by the device key (§6.2).
+- Biometrics and national numbers travel as JWE to the platform app key (§6.1).
+- Until the real attestation checks exist, `platform.cid.attestation.mode=required` (the default) refuses every app; `off` is for development and test only.
+
+### 6.1 App encryption key (built)
+
+`GET /app/v1/crypto/key` (anonymous) returns `{kid, alg: "RSA-OAEP-256", enc: "A256GCM", jwk}`. The app encrypts each PII body as a compact JWE with that `kid` in the header and sends `{"encryptedPayload": "<JWE>"}`. An unknown `kid` returns 400 / 1001: fetch the key again.
+
+### 6.2 Device signature `CID-Sig` (built)
+
+```
+Authorization: CID-Sig keyId={deviceId}, ts={unix seconds}, nonce={uuid}, sig={base64url}
+
+signed text = METHOD + "\n" + PATH[?QUERY] + "\n" + ts + "\n" + nonce + "\n" + hex(sha256(body))
+sig         = ECDSA P-256 with SHA-256, DER-encoded (Android Keystore / iOS SecKey default), base64url
+```
+
+Server checks, in order: header well-formed · |ts − now| ≤ 60 s · device `ACTIVE` · citizen `ACTIVE` (else 1502) · signature valid · nonce unused (`cid_app_nonces`, 5 min). Failures return 401 / 1101. The nonce is spent only after the signature checks out. Signed bodies are limited to 64 KB.
 
 | Method | Path | Purpose |
 |---|---|---|
-| POST | `/app/v1/enroll/start` | Begin enrollment |
-| POST | `/app/v1/enroll/{id}/document` | Document images + SDK result |
-| POST | `/app/v1/enroll/{id}/biometrics` | One converted fingerprint (JWE) |
-| POST | `/app/v1/enroll/{id}/device` | Bind device key + push token |
+| GET | `/app/v1/crypto/key` | App encryption key (built) |
+| POST | `/app/v1/enroll/start` | Begin enrollment (built) |
+| POST | `/app/v1/enroll/{id}/document` | SDK document result, JWE (built) |
+| POST | `/app/v1/enroll/{id}/biometrics` | One converted fingerprint, JWE (built) |
+| POST | `/app/v1/enroll/{id}/device` | Bind device key + push token (built) |
 | GET | `/app/v1/inbox` | Pending consents & challenges |
 | GET | `/app/v1/consents/{id}` | Consent details |
 | POST | `/app/v1/consents/{id}/decision` | Approve/reject with JWS (+ fingerprint on approve) |
@@ -532,7 +593,7 @@ Separate security chain from `/api/v1` and `/admin`.
 | POST | `/app/v1/challenges/{id}/decision` | `PUSH` step approve/reject with JWS |
 | POST | `/app/v1/challenges/{id}/biometric` | `BIOMETRIC` step fingerprint |
 | POST | `/app/v1/otp-bindings/claim` | Claim a binding token, receive the TOTP secret (JWE to device key) |
-| PUT | `/app/v1/device/push-token` | Refresh push token |
+| PUT | `/app/v1/device/push-token` | Refresh push token (built, signed) |
 | GET | `/app/v1/history` | Citizen's own consent/approval history |
 | POST | `/app/v1/report` | "I didn't request this" — flags challenge + notifies bank |
 
@@ -669,6 +730,8 @@ Same envelope and numbering as the existing API: `{"errorCode": 1501, "error": "
 | 423 | 1506 | `OTP_LOCKED` | Too many failures |
 | 410 | 1507 | `CHALLENGE_EXPIRED` | Past expiry |
 | 410 | 1508 | `BINDING_TOKEN_EXPIRED` | QR token expired or already claimed |
+| 429 | 1509 | `ENROLLMENT_ATTEMPTS_EXCEEDED` | 3 fingerprint attempts in 24 h for this national number |
+| 410 | 1510 | `ENROLLMENT_EXPIRED` | Enrollment session older than 30 min |
 | 400 | 1001 | `BAD_REQUEST` | Existing: plaintext body or undecryptable JWE |
 | 400 | 1003 / 1004 | existing | Fingerprint quality / format rejected (not billed) |
 | 402 | 1403 | `INSUFFICIENT_FUNDS` | Existing wallet rule |

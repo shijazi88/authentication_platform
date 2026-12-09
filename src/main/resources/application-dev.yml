@@ -48,3 +48,5 @@ platform:
   cid:
     master-key: ${PLATFORM_CID_MASTER_KEY:MQZ9sH4da5RKvyRvo+XqRH+J9Wo55QK63xFTuyKJwgI=}
     hash-pepper: ${PLATFORM_CID_HASH_PEPPER:8gdR85DgX6TxTrtskTA9mXQrk4Q6aqlcOXbXqhqs/mw=}
+    attestation:
+      mode: "off"   # quoted: bare off is YAML for false

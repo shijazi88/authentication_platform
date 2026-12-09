@@ -33,6 +33,8 @@ public enum ErrorCode {
     OTP_LOCKED(1506, HttpStatus.LOCKED, "Too many wrong codes. Please try again later."),
     CHALLENGE_EXPIRED(1507, HttpStatus.GONE, "The confirmation request has expired"),
     BINDING_TOKEN_EXPIRED(1508, HttpStatus.GONE, "The QR code has expired or was already used"),
+    ENROLLMENT_ATTEMPTS_EXCEEDED(1509, HttpStatus.TOO_MANY_REQUESTS, "Too many fingerprint attempts. Please try again tomorrow or contact support."),
+    ENROLLMENT_EXPIRED(1510, HttpStatus.GONE, "The enrollment has expired. Please start again."),
 
     // 5xx
     INTERNAL_ERROR(2001, HttpStatus.INTERNAL_SERVER_ERROR, "Internal server error"),

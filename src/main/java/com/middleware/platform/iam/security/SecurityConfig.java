@@ -1,5 +1,8 @@
 package com.middleware.platform.iam.security;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.middleware.platform.citizenid.security.CidDeviceAuthFilter;
+import com.middleware.platform.citizenid.security.CidSignatureVerifier;
 import com.middleware.platform.iam.repo.ApiCredentialRepository;
 import com.middleware.platform.iam.repo.TenantRepository;
 import org.springframework.boot.web.servlet.FilterRegistrationBean;
@@ -80,10 +83,24 @@ public class SecurityConfig {
         return reg;
     }
 
+    /** Yemen ID app: device-signed requests (CID-Sig) on /app/v1/**. */
+    @Bean
+    public CidDeviceAuthFilter cidDeviceAuthFilter(CidSignatureVerifier verifier, ObjectMapper objectMapper) {
+        return new CidDeviceAuthFilter(verifier, objectMapper);
+    }
+
+    @Bean
+    public FilterRegistrationBean<CidDeviceAuthFilter> disableCidFilterAutoRegistration(CidDeviceAuthFilter f) {
+        FilterRegistrationBean<CidDeviceAuthFilter> reg = new FilterRegistrationBean<>(f);
+        reg.setEnabled(false);
+        return reg;
+    }
+
     @Bean
     public SecurityFilterChain securityFilterChain(HttpSecurity http,
                                                    ClientCredentialsAuthFilter clientFilter,
-                                                   JwtAuthFilter jwtFilter) throws Exception {
+                                                   JwtAuthFilter jwtFilter,
+                                                   CidDeviceAuthFilter cidFilter) throws Exception {
         http
                 .csrf(AbstractHttpConfigurer::disable)
                 // CORS is enabled — the actual CorsConfigurationSource bean lives
@@ -134,10 +151,16 @@ public class SecurityConfig {
                         // Anything else under /admin is treated as an operational action.
                         .requestMatchers("/admin/**").hasAnyRole(WRITE_ROLES)
                         .requestMatchers("/api/**").hasRole("TENANT")
+                        // Yemen ID app: enrollment and the app key are anonymous
+                        // (attestation + enrollment token); the rest is device-signed.
+                        .requestMatchers("/app/v1/enroll/**").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/app/v1/crypto/key").permitAll()
+                        .requestMatchers("/app/v1/**").hasRole("CID_DEVICE")
                         .anyRequest().denyAll()
                 )
                 .addFilterBefore(clientFilter, UsernamePasswordAuthenticationFilter.class)
                 .addFilterBefore(jwtFilter, UsernamePasswordAuthenticationFilter.class)
+                .addFilterBefore(cidFilter, UsernamePasswordAuthenticationFilter.class)
                 .exceptionHandling(eh -> eh
                         // Unauthenticated (missing/invalid token) → 401.
                         .authenticationEntryPoint(new HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED))
