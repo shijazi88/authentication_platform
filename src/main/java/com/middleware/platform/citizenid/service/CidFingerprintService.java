@@ -58,8 +58,9 @@ public class CidFingerprintService {
         return new Capture(n.intValue(), s);
     }
 
-    /** Throws 1003 / 1004 for a capture MOI would not accept. */
+    /** Throws 1003 / 1004 for a capture MOI would not accept, 1514 for a real one while those are off. */
     public void validate(Capture capture, String context) {
+        demo.refuseIfReal(capture);
         if (demo.applies(capture)) return;   // test servers only
         ImageValidationResult check = imageValidator.validate(capture.image(), props.minNfiq2());
         if (check.rejected()) {
@@ -75,6 +76,7 @@ public class CidFingerprintService {
      * MOI failures are not counted as attempts by the callers.
      */
     public Outcome match(UUID requestId, UUID tenantId, String nationalNumber, Capture capture, String channel) {
+        demo.refuseIfReal(capture);   // never reaches MOI while real fingerprints are off
         if (demo.applies(capture)) return demo.answer(requestId, nationalNumber, capture);   // test servers only
         Map<String, Object> biometrics = new LinkedHashMap<>();
         biometrics.put("fingerPosition", capture.fingerPosition());

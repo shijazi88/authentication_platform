@@ -138,11 +138,12 @@
 | 68 | Support sees every **provider ↔ citizen relationship** — consents, authenticators, confirmations — on the client page, in the citizen's details and in a *Service providers* tab (§5.6) | "Which customers approved this bank?", "which providers has this citizen approved?" |
 | 69 | Each provider sees **its own** in the client portal (*Yemen ID* page), with masked numbers and its own references, **without citizen ids** | The internal citizen id is the same for every provider and would let providers link customers |
 
-### Changes in v0.14 (test servers)
+### Changes in v0.14 (test and production demo)
 
 | # | Change | Why |
 |---|---|---|
 | 70 | **Test servers only:** `PLATFORM_CID_DEMO_FINGERPRINTS=true` answers the app's two demo captures (base64 "GOOD" / "BAD") without MOI, with a made-up identity. Works only while app attestation is off, so it is inert on production; any real capture still goes to MOI; bank verifications are untouched | Phones can be tested before the SDK vendor is chosen |
+| 71 | `PLATFORM_CID_REAL_FINGERPRINTS=false` refuses every capture that is not a demo one with `422 / 1514 REAL_FINGERPRINTS_OFF`, before image checks and before MOI. Production runs Yemen ID with demo fingerprints **and** this switch off (user decision, 2026-12-09), so no citizen's fingerprint reaches MOI from Yemen ID; the production app build also hides the demo "upload image" option. Test keeps real fingerprints on | Try Yemen ID on production (providers, portal, app) without any MOI calls until the SDK is ready |
 
 ---
 
@@ -988,6 +989,7 @@ Same envelope and numbering as the existing API: `{"errorCode": 1501, "error": "
 | 409 | 1511 | `CONSENT_DECLINED` | Recorded on the transaction of a declined consent (refunded) |
 | 409 | 1512 | `CHALLENGE_CANCELLED` | Recorded on the refunded steps of a challenge cancelled by the platform (e.g. a move to a new phone) |
 | 409 | 1513 | `CONSENT_REQUIRED` | Confirmation requested for a citizen who has not approved a consent from this provider since enrolling |
+| 422 | 1514 | `REAL_FINGERPRINTS_OFF` | App-side only: the server takes demo fingerprints only (`PLATFORM_CID_REAL_FINGERPRINTS=false`); nothing is sent to MOI and the attempt does not count |
 | 400 | 1001 | `BAD_REQUEST` | Existing: plaintext body or undecryptable JWE |
 | 400 | 1003 / 1004 | existing | Fingerprint quality / format rejected (not billed) |
 | 402 | 1403 | `INSUFFICIENT_FUNDS` | Existing wallet rule |

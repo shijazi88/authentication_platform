@@ -41,6 +41,8 @@ public enum ErrorCode {
     CHALLENGE_CANCELLED(1512, HttpStatus.CONFLICT, "The confirmation request was cancelled"),
     /** A confirmation request needs the customer's approved consent for this provider first. */
     CONSENT_REQUIRED(1513, HttpStatus.CONFLICT, "The customer has not approved this service provider yet. Ask for their consent first."),
+    /** The server only takes demo fingerprints for now ({@code platform.cid.real-fingerprints=false}). */
+    REAL_FINGERPRINTS_OFF(1514, HttpStatus.UNPROCESSABLE_ENTITY, "Fingerprint scanning is not available yet. Please use the demo options."),
 
     // 5xx
     INTERNAL_ERROR(2001, HttpStatus.INTERNAL_SERVER_ERROR, "Internal server error"),

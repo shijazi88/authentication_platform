@@ -66,6 +66,10 @@ platform:
       # required: refuse every app until Play Integrity / App Attest checks exist.
       # off: accept without checking — development and test only.
       mode: ${PLATFORM_CID_ATTESTATION_MODE:required}
+    # true: answer the demo app's "GOOD"/"BAD" captures without MOI (works only with attestation off).
+    demo-fingerprints: ${PLATFORM_CID_DEMO_FINGERPRINTS:false}
+    # false: refuse every capture that is not a demo one (1514), so no Yemen ID fingerprint reaches MOI.
+    real-fingerprints: ${PLATFORM_CID_REAL_FINGERPRINTS:true}
     enrollment:
       ttl-minutes: 30
       max-document-attempts: 3
