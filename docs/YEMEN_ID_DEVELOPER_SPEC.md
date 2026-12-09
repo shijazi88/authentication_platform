@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | Draft v0.12 — backend, portal screens and the first Flutter app built (branch `feature/cid-foundation`); the app runs with a demo ID/fingerprint SDK until the vendor is chosen |
+| **Status** | Draft v0.13 — backend, portal screens and the first Flutter app built (branch `feature/cid-foundation`); the app runs with a demo ID/fingerprint SDK until the vendor is chosen |
 | **Date** | 2026-12-09 |
 | **Owner** | Rushd AI × Motabiq |
 | **Builds on** | `authentication-middleware` (Motabiq platform) — see `docs/ARCHITECTURE.md`, `docs/ICD.md`, `docs/PII_ENCRYPTION.md` |
@@ -130,6 +130,13 @@
 |---|---|---|
 | 66 | A provider may send confirmation requests only to a citizen who has **approved a consent from that provider** since their current enrollment; otherwise `409 / 1513 CONSENT_REQUIRED`, before any price is held | Without it, any MOTABIQ client knowing a national number could push requests to the citizen's phone |
 | 67 | A move to a new phone keeps consents valid (the enrollment date is kept); a fresh enrollment after a revoke does not — every provider asks again | A revoke ends the old relationship |
+
+### Changes in v0.13 (who approved whom)
+
+| # | Change | Why |
+|---|---|---|
+| 68 | Support sees every **provider ↔ citizen relationship** — consents, authenticators, confirmations — on the client page, in the citizen's details and in a *Service providers* tab (§5.6) | "Which customers approved this bank?", "which providers has this citizen approved?" |
+| 69 | Each provider sees **its own** in the client portal (*Yemen ID* page), with masked numbers and its own references, **without citizen ids** | The internal citizen id is the same for every provider and would let providers link customers |
 
 ---
 
@@ -726,6 +733,21 @@ X-Motabiq-Signature: v1=hex(HMAC-SHA256(secret, timestamp + "." + body))
 | POST | `/admin/cid/enrollments/{id}/close` | `REVIEW` → `FAILED` with reason `CLOSED_BY_SUPPORT`; the citizen can start again |
 
 Every change is written to the audit log (`/admin/**` writes). The client page also shows a read-only **Webhooks** card (`GET /admin/tenants/{tenantId}/webhooks[/{id}/deliveries]`, internal staff only).
+
+### 5.6 Who approved whom (built)
+
+**Support** (`/admin/cid/**`, same roles as §5.5). All filters optional, newest first, paged (`page`, `size` ≤ 100):
+
+| Method | Path | Rows |
+|---|---|---|
+| GET | `/admin/cid/consents?providerId&citizenId&status` | provider, masked number, purpose, status, reference, requested / decided |
+| GET | `/admin/cid/authenticators?providerId&citizenId&status` | provider, masked number, status (`ISSUED` = QR not scanned yet), used, issued / added |
+| GET | `/admin/cid/challenges?providerId&citizenId&status` | provider, masked number, action, steps with their status, status, reference |
+| GET | `/admin/cid/providers/{providerId}/counts` | approved / waiting / declined consents, authenticators in use, approved / waiting / other confirmations |
+
+Shown on the client page (*Yemen ID* card), in a citizen's details (*Service providers*) and on the Yemen ID page (*Service providers* tab); a masked number opens the citizen.
+
+**Client portal** (`/portal-api/cid/**`, the signed-in provider only): `GET /counts`, `/consents`, `/authenticators`, `/challenges` — the same rows without `providerId` and `citizenId`. The portal's *Yemen ID* page shows them.
 
 ---
 

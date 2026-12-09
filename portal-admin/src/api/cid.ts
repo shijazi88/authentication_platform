@@ -1,6 +1,7 @@
 import { api } from "@/lib/api";
+import { tenantApi } from "@/lib/tenantApi";
 
-type Page<T> = { content: T[]; totalElements: number; number: number; size: number };
+export type Page<T> = { content: T[]; totalElements: number; number: number; size: number };
 
 export type CitizenStatus = "PENDING" | "ACTIVE" | "SUSPENDED" | "REVOKED";
 export const CITIZEN_STATUSES: CitizenStatus[] = ["ACTIVE", "PENDING", "SUSPENDED", "REVOKED"];
@@ -98,5 +99,118 @@ export async function listReviewQueue(page = 0, size = 25): Promise<Page<Enrollm
 
 export async function closeReview(id: string): Promise<EnrollmentSummary> {
   const { data } = await api.post<EnrollmentSummary>(`/admin/cid/enrollments/${id}/close`);
+  return data;
+}
+
+// ---- Relationships between service providers and citizens (spec §5.6) ----
+
+export type CidConsentRow = {
+  id: string;
+  /** Empty in the client portal: a provider only sees its own records. */
+  providerId: string | null;
+  providerCode: string | null;
+  providerName: string | null;
+  /** Empty in the client portal (the internal id would let providers link customers). */
+  citizenId: string | null;
+  maskedNationalNumber: string;
+  purpose: string;
+  status: "PENDING" | "APPROVED" | "REJECTED" | "EXPIRED" | "CANCELLED";
+  reference: string | null;
+  rejectReason: string | null;
+  createdAt: string;
+  decidedAt: string | null;
+};
+
+export type CidAuthenticatorRow = {
+  id: string;
+  providerId: string | null;
+  providerCode: string | null;
+  providerName: string | null;
+  citizenId: string | null;
+  maskedNationalNumber: string;
+  consentId: string;
+  status: "ISSUED" | "CLAIMED" | "ACTIVE" | "LOCKED" | "REVOKED";
+  /** At least one code was accepted. */
+  used: boolean;
+  lockedUntil: string | null;
+  createdAt: string;
+  claimedAt: string | null;
+};
+
+export type CidChallengeRow = {
+  id: string;
+  providerId: string | null;
+  providerCode: string | null;
+  providerName: string | null;
+  citizenId: string | null;
+  maskedNationalNumber: string;
+  actionType: string;
+  status: "PENDING" | "APPROVED" | "REJECTED" | "FAILED" | "EXPIRED" | "CANCELLED";
+  reference: string | null;
+  steps: { method: string; status: string }[];
+  createdAt: string;
+  decidedAt: string | null;
+};
+
+export type CidProviderCounts = {
+  consentsApproved: number;
+  consentsPending: number;
+  consentsDeclined: number;
+  authenticators: number;
+  confirmationsApproved: number;
+  confirmationsPending: number;
+  confirmationsOther: number;
+};
+
+export type RelationFilter = { providerId?: string; citizenId?: string; page?: number; size?: number };
+
+function relationParams(f: RelationFilter) {
+  const p = new URLSearchParams();
+  if (f.providerId) p.set("providerId", f.providerId);
+  if (f.citizenId) p.set("citizenId", f.citizenId);
+  p.set("page", String(f.page ?? 0));
+  p.set("size", String(f.size ?? 25));
+  return p;
+}
+
+export async function listCidConsents(f: RelationFilter): Promise<Page<CidConsentRow>> {
+  const { data } = await api.get<Page<CidConsentRow>>(`/admin/cid/consents?${relationParams(f)}`);
+  return data;
+}
+
+export async function listCidAuthenticators(f: RelationFilter): Promise<Page<CidAuthenticatorRow>> {
+  const { data } = await api.get<Page<CidAuthenticatorRow>>(`/admin/cid/authenticators?${relationParams(f)}`);
+  return data;
+}
+
+export async function listCidChallenges(f: RelationFilter): Promise<Page<CidChallengeRow>> {
+  const { data } = await api.get<Page<CidChallengeRow>>(`/admin/cid/challenges?${relationParams(f)}`);
+  return data;
+}
+
+export async function getProviderCidCounts(providerId: string): Promise<CidProviderCounts> {
+  const { data } = await api.get<CidProviderCounts>(`/admin/cid/providers/${providerId}/counts`);
+  return data;
+}
+
+// Client portal: the signed-in provider's own records.
+
+export async function myCidCounts(): Promise<CidProviderCounts> {
+  const { data } = await tenantApi.get<CidProviderCounts>("/portal-api/cid/counts");
+  return data;
+}
+
+export async function myCidConsents(page = 0, size = 25): Promise<Page<CidConsentRow>> {
+  const { data } = await tenantApi.get<Page<CidConsentRow>>(`/portal-api/cid/consents?page=${page}&size=${size}`);
+  return data;
+}
+
+export async function myCidAuthenticators(page = 0, size = 25): Promise<Page<CidAuthenticatorRow>> {
+  const { data } = await tenantApi.get<Page<CidAuthenticatorRow>>(`/portal-api/cid/authenticators?page=${page}&size=${size}`);
+  return data;
+}
+
+export async function myCidChallenges(page = 0, size = 25): Promise<Page<CidChallengeRow>> {
+  const { data } = await tenantApi.get<Page<CidChallengeRow>>(`/portal-api/cid/challenges?page=${page}&size=${size}`);
   return data;
 }

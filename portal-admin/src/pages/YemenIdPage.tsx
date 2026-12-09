@@ -9,11 +9,15 @@ import {
   getCidCounts,
   getCitizen,
   listCitizens,
+  listCidAuthenticators,
+  listCidChallenges,
+  listCidConsents,
   listReviewQueue,
   setCitizenStatus,
   type CitizenStatus,
 } from "@/api/cid";
 import { PageHeader } from "@/components/ui/PageHeader";
+import { CidRelationsPanel, type RelationFetchers } from "@/components/cid/CidRelationsPanel";
 import { Card } from "@/components/ui/Card";
 import { Table, TBody, THead, Th, Td, Tr } from "@/components/ui/Table";
 import { Badge } from "@/components/ui/Badge";
@@ -33,7 +37,7 @@ const PUSH_TONE = {
   PENDING: "amber", SENDING: "amber", SENT: "emerald", FAILED: "rose", SKIPPED: "neutral", EXPIRED: "neutral",
 } as const;
 
-type Tab = "citizens" | "review";
+type Tab = "citizens" | "providers" | "review";
 
 /** Yemen ID for the support team: enrolled citizens and enrollments waiting for review. */
 export function YemenIdPage() {
@@ -62,7 +66,7 @@ export function YemenIdPage() {
       </div>
 
       <div className="flex gap-1.5 mb-4">
-        {(["citizens", "review"] as Tab[]).map((tb) => (
+        {(["citizens", "providers", "review"] as Tab[]).map((tb) => (
           <button
             key={tb}
             onClick={() => setTab(tb)}
@@ -81,7 +85,7 @@ export function YemenIdPage() {
         ))}
       </div>
 
-      {tab === "citizens" ? <CitizensTab /> : <ReviewTab />}
+      {tab === "citizens" ? <CitizensTab /> : tab === "providers" ? <ProvidersTab /> : <ReviewTab />}
     </div>
   );
 }
@@ -198,7 +202,7 @@ function CitizensTab() {
   );
 }
 
-function CitizenDialog({ id, onClose }: { id: string; onClose: () => void }) {
+export function CitizenDialog({ id, onClose }: { id: string; onClose: () => void }) {
   const { t } = useTranslation();
   const qc = useQueryClient();
   const writable = canWrite(useAuth((s) => s.role));
@@ -356,10 +360,44 @@ function CitizenDialog({ id, onClose }: { id: string; onClose: () => void }) {
               <p className="text-xs text-text-muted">{t("cid.noNotifications")}</p>
             )}
           </div>
+
+          <div>
+            <div className="text-sm font-semibold mb-1">{t("cidRel.serviceProviders")}</div>
+            <div className="-mx-4 border-y border-border/10">
+              <CidRelationsPanel
+                queryKey={["cid-citizen-relations", id]}
+                fetchers={relationFetchers({ citizenId: id })}
+                showCitizen={false}
+                pageSize={5}
+              />
+            </div>
+          </div>
         </div>
       )}
     </Dialog>
   );
+}
+
+/** Every provider ↔ citizen relationship; a masked number opens the citizen. */
+function ProvidersTab() {
+  const { t } = useTranslation();
+  const [openId, setOpenId] = useState<string | null>(null);
+  return (
+    <Card>
+      <p className="px-4 pt-4 text-sm text-text-muted">{t("cidRel.intro")}</p>
+      <CidRelationsPanel queryKey={["cid-relations"]} fetchers={relationFetchers({})} onCitizen={setOpenId} />
+      {openId && <CitizenDialog id={openId} onClose={() => setOpenId(null)} />}
+    </Card>
+  );
+}
+
+/** Admin fetchers for the relations panel, optionally for one provider or one citizen. */
+export function relationFetchers(f: { providerId?: string; citizenId?: string }): RelationFetchers {
+  return {
+    consents: (page, size) => listCidConsents({ ...f, page, size }),
+    authenticators: (page, size) => listCidAuthenticators({ ...f, page, size }),
+    challenges: (page, size) => listCidChallenges({ ...f, page, size }),
+  };
 }
 
 function ReviewTab() {

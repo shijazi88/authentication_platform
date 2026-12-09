@@ -34,6 +34,7 @@ import { PortalReportsPage } from "@/pages/portal/PortalReportsPage";
 import { PortalSupportPage } from "@/pages/portal/PortalSupportPage";
 import { PortalTicketPage } from "@/pages/portal/PortalTicketPage";
 import { PortalWebhooksPage } from "@/pages/portal/PortalWebhooksPage";
+import { PortalYemenIdPage } from "@/pages/portal/PortalYemenIdPage";
 
 export default function App() {
   return (
@@ -93,6 +94,7 @@ export default function App() {
         <Route path="wallet" element={<PortalWalletPage />} />
         <Route path="api-keys" element={<PortalApiKeysPage />} />
         <Route path="devices" element={<PortalDevicesPage />} />
+        <Route path="yemen-id" element={<PortalYemenIdPage />} />
         <Route path="webhooks" element={<PortalWebhooksPage />} />
         <Route path="support" element={<PortalSupportPage />} />
         <Route path="support/:id" element={<PortalTicketPage />} />

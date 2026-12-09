@@ -1,5 +1,10 @@
 package com.middleware.platform.citizenid.api;
 
+import com.middleware.platform.citizenid.domain.ChallengeStatus;
+import com.middleware.platform.citizenid.domain.BindingStatus;
+import com.middleware.platform.citizenid.domain.ConsentStatus;
+import com.middleware.platform.citizenid.service.CidRelationsService;
+import com.middleware.platform.citizenid.dto.CidRelations;
 import com.middleware.platform.citizenid.domain.CitizenStatus;
 import com.middleware.platform.citizenid.domain.EnrollmentStatus;
 import com.middleware.platform.citizenid.dto.AdminCidCounts;
@@ -25,6 +30,7 @@ import java.util.UUID;
 public class CidAdminController {
 
     private final CidAdminService admin;
+    private final CidRelationsService relations;
 
     @GetMapping("/counts")
     public AdminCidCounts counts() {
@@ -62,5 +68,39 @@ public class CidAdminController {
     @PostMapping("/enrollments/{id}/close")
     public AdminEnrollmentSummary closeReview(@PathVariable UUID id) {
         return admin.closeReview(id);
+    }
+
+    // ---- relationships between service providers and citizens (spec §5.6)
+
+    @GetMapping("/consents")
+    public Page<CidRelations.ConsentRow> consents(@RequestParam(required = false) UUID providerId,
+                                                  @RequestParam(required = false) UUID citizenId,
+                                                  @RequestParam(required = false) ConsentStatus status,
+                                                  @RequestParam(defaultValue = "0") int page,
+                                                  @RequestParam(defaultValue = "25") int size) {
+        return relations.consents(providerId, citizenId, status, PageRequest.of(page, Math.min(size, 100)));
+    }
+
+    @GetMapping("/authenticators")
+    public Page<CidRelations.AuthenticatorRow> authenticators(@RequestParam(required = false) UUID providerId,
+                                                              @RequestParam(required = false) UUID citizenId,
+                                                              @RequestParam(required = false) BindingStatus status,
+                                                              @RequestParam(defaultValue = "0") int page,
+                                                              @RequestParam(defaultValue = "25") int size) {
+        return relations.authenticators(providerId, citizenId, status, PageRequest.of(page, Math.min(size, 100)));
+    }
+
+    @GetMapping("/challenges")
+    public Page<CidRelations.ChallengeRow> challenges(@RequestParam(required = false) UUID providerId,
+                                                      @RequestParam(required = false) UUID citizenId,
+                                                      @RequestParam(required = false) ChallengeStatus status,
+                                                      @RequestParam(defaultValue = "0") int page,
+                                                      @RequestParam(defaultValue = "25") int size) {
+        return relations.challenges(providerId, citizenId, status, PageRequest.of(page, Math.min(size, 100)));
+    }
+
+    @GetMapping("/providers/{providerId}/counts")
+    public CidRelations.ProviderCounts providerCounts(@PathVariable UUID providerId) {
+        return relations.counts(providerId);
     }
 }

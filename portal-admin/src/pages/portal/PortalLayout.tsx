@@ -14,8 +14,7 @@ import {
   PanelLeftOpen,
   BarChart3,
   LifeBuoy,
-  Webhook,
-} from "lucide-react";
+  Webhook, Smartphone } from "lucide-react";
 import { useTenantAuth } from "@/lib/tenantAuth";
 import { cn } from "@/lib/cn";
 import { Button } from "@/components/ui/Button";
@@ -32,6 +31,7 @@ const navItems = [
   { to: "/portal/wallet", labelKey: "portal.nav.wallet", icon: Wallet },
   { to: "/portal/api-keys", labelKey: "portal.nav.apiKeys", icon: KeyRound },
   { to: "/portal/devices", labelKey: "portal.nav.devices", icon: Fingerprint },
+  { to: "/portal/yemen-id", labelKey: "portal.nav.yemenId", icon: Smartphone },
   { to: "/portal/webhooks", labelKey: "portal.nav.webhooks", icon: Webhook },
   { to: "/portal/support", labelKey: "portal.nav.support", icon: LifeBuoy },
   { to: "/portal/profile", labelKey: "portal.nav.profile", icon: User },

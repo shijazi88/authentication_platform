@@ -35,6 +35,7 @@ import { TenantIpAccessCard } from "@/components/TenantIpAccessCard";
 import { TenantQualityCard } from "@/components/TenantQualityCard";
 import { FingerprintDevicesCard } from "@/components/FingerprintDevicesCard";
 import { TenantWebhooksCard } from "@/components/TenantWebhooksCard";
+import { TenantCidCard } from "@/components/cid/TenantCidCard";
 import type { ApiCredential } from "@/types/api";
 
 export function TenantDetailPage() {
@@ -245,6 +246,11 @@ export function TenantDetailPage() {
         <FingerprintDevicesCard tenantId={id} />
       </div>
 
+      {canViewCid(role) && (
+        <div className="mt-4">
+          <TenantCidCard tenantId={id} />
+        </div>
+      )}
       {canViewCid(role) && (
         <div className="mt-4">
           <TenantWebhooksCard tenantId={id} />

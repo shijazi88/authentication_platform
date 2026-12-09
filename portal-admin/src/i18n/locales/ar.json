@@ -502,7 +502,8 @@
       "profile": "الملف الشخصي",
       "reports": "التقارير",
       "support": "الدعم الفني",
-      "webhooks": "الإشعارات الفورية"
+      "webhooks": "الإشعارات الفورية",
+      "yemenId": "الهوية اليمنية"
     },
     "devices": {
       "search": "ابحث بالاسم أو الطراز أو النوع أو الرقم التسلسلي…",
@@ -764,6 +765,17 @@
         "citizen": {
           "device_changed": "انتقل العميل إلى هاتف جديد"
         }
+      }
+    },
+    "yemenId": {
+      "title": "الهوية اليمنية",
+      "intro": "العملاء الذين وافقوا لكم عبر الهوية اليمنية، وأدوات التحقق التي أضافوها، والإجراءات التي أكدوها.",
+      "privacy": "تظهر الأرقام الوطنية بآخر أربعة أرقام فقط. استخدموا مرجعكم للوصول إلى العميل في نظامكم.",
+      "count": {
+        "approved": "عملاء موافقون",
+        "waiting": "بانتظار العميل",
+        "authenticators": "أدوات تحقق مستخدمة",
+        "confirmed": "إجراءات مؤكدة"
       }
     }
   },
@@ -1092,7 +1104,8 @@
     },
     "tabs": {
       "citizens": "المواطنون",
-      "review": "قائمة المراجعة"
+      "review": "قائمة المراجعة",
+      "providers": "جهات الخدمة"
     },
     "all": "الكل",
     "status": {
@@ -1192,5 +1205,77 @@
     "title": "الإشعارات الفورية",
     "createdBy": "أنشأه",
     "empty": "لم يُعدّ هذا العميل أي إشعارات فورية."
+  },
+  "cidRel": {
+    "cardTitle": "الهوية اليمنية",
+    "serviceProviders": "جهات الخدمة",
+    "intro": "أي المواطنين وافقوا لأي جهات خدمة، وأدوات التحقق التي أضافوها، والإجراءات التي أكدوها.",
+    "tabs": {
+      "consents": "الموافقات",
+      "authenticators": "أدوات التحقق",
+      "challenges": "التأكيدات"
+    },
+    "empty": {
+      "consents": "لا توجد موافقات بعد.",
+      "authenticators": "لا توجد أدوات تحقق بعد.",
+      "challenges": "لا توجد طلبات تأكيد بعد."
+    },
+    "provider": "جهة الخدمة",
+    "purpose": "الغرض",
+    "reference": "المرجع",
+    "requested": "تاريخ الطلب",
+    "decided": "تاريخ القرار",
+    "used": "مستخدمة",
+    "issued": "أُصدرت",
+    "added": "أضافها المواطن",
+    "action": "الإجراء",
+    "steps": "الخطوات",
+    "purposes": {
+      "ACCOUNT_OPENING": "فتح حساب",
+      "SERVICE_REGISTRATION": "التسجيل في خدمة",
+      "KYC_UPDATE": "تحديث البيانات"
+    },
+    "consentStatus": {
+      "PENDING": "بالانتظار",
+      "APPROVED": "موافق عليها",
+      "REJECTED": "مرفوضة",
+      "EXPIRED": "منتهية",
+      "CANCELLED": "ملغاة"
+    },
+    "authStatus": {
+      "ISSUED": "لم يُمسح رمز QR بعد",
+      "CLAIMED": "مضافة",
+      "ACTIVE": "قيد الاستخدام",
+      "LOCKED": "مقفلة",
+      "REVOKED": "مُزالة"
+    },
+    "challengeStatus": {
+      "PENDING": "بالانتظار",
+      "APPROVED": "موافق عليه",
+      "REJECTED": "مرفوض",
+      "FAILED": "فشل",
+      "EXPIRED": "منتهٍ",
+      "CANCELLED": "ملغى"
+    },
+    "actions": {
+      "LOGIN": "تسجيل الدخول",
+      "PAYMENT": "دفع",
+      "PAYMENT_NEW_RECIPIENT": "دفع إلى مستفيد جديد",
+      "CREDENTIAL_CHANGE": "تغيير الرمز السري أو كلمة المرور",
+      "LIMIT_CHANGE": "تغيير الحدود",
+      "PROFILE_CHANGE": "تغيير بيانات التواصل",
+      "OTHER": "أخرى"
+    },
+    "methods": {
+      "PUSH": "في التطبيق",
+      "BIOMETRIC": "البصمة",
+      "OTP": "الرمز"
+    },
+    "count": {
+      "consentsApproved": "موافق عليها",
+      "consentsPending": "بالانتظار",
+      "authenticators": "أدوات التحقق",
+      "confirmationsApproved": "إجراءات مؤكدة"
+    }
   }
 }

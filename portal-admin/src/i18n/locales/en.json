@@ -502,7 +502,8 @@
       "profile": "Profile",
       "reports": "Reports",
       "support": "Support",
-      "webhooks": "Webhooks"
+      "webhooks": "Webhooks",
+      "yemenId": "Yemen ID"
     },
     "devices": {
       "search": "Search by name, model, type, or serial…",
@@ -764,6 +765,17 @@
         "citizen": {
           "device_changed": "Customer moved to a new phone"
         }
+      }
+    },
+    "yemenId": {
+      "title": "Yemen ID",
+      "intro": "Customers who approved you with their Yemen ID, the authenticators they added and the actions they confirmed.",
+      "privacy": "National numbers show only their last four digits. Use your own reference to find the customer in your system.",
+      "count": {
+        "approved": "Approved customers",
+        "waiting": "Waiting for the customer",
+        "authenticators": "Authenticators in use",
+        "confirmed": "Confirmed actions"
       }
     }
   },
@@ -1092,7 +1104,8 @@
     },
     "tabs": {
       "citizens": "Citizens",
-      "review": "Review queue"
+      "review": "Review queue",
+      "providers": "Service providers"
     },
     "all": "All",
     "status": {
@@ -1192,5 +1205,77 @@
     "title": "Webhooks",
     "createdBy": "Created by",
     "empty": "This client has not set up any webhooks."
+  },
+  "cidRel": {
+    "cardTitle": "Yemen ID",
+    "serviceProviders": "Service providers",
+    "intro": "Which citizens approved which service providers, the authenticators they added and the actions they confirmed.",
+    "tabs": {
+      "consents": "Consents",
+      "authenticators": "Authenticators",
+      "challenges": "Confirmations"
+    },
+    "empty": {
+      "consents": "No consents yet.",
+      "authenticators": "No authenticators yet.",
+      "challenges": "No confirmation requests yet."
+    },
+    "provider": "Service provider",
+    "purpose": "Purpose",
+    "reference": "Reference",
+    "requested": "Requested",
+    "decided": "Decided",
+    "used": "Used",
+    "issued": "Issued",
+    "added": "Added by citizen",
+    "action": "Action",
+    "steps": "Steps",
+    "purposes": {
+      "ACCOUNT_OPENING": "Open an account",
+      "SERVICE_REGISTRATION": "Register for a service",
+      "KYC_UPDATE": "Update details"
+    },
+    "consentStatus": {
+      "PENDING": "Waiting",
+      "APPROVED": "Approved",
+      "REJECTED": "Declined",
+      "EXPIRED": "Expired",
+      "CANCELLED": "Cancelled"
+    },
+    "authStatus": {
+      "ISSUED": "QR not scanned yet",
+      "CLAIMED": "Added",
+      "ACTIVE": "In use",
+      "LOCKED": "Locked",
+      "REVOKED": "Removed"
+    },
+    "challengeStatus": {
+      "PENDING": "Waiting",
+      "APPROVED": "Approved",
+      "REJECTED": "Declined",
+      "FAILED": "Failed",
+      "EXPIRED": "Expired",
+      "CANCELLED": "Cancelled"
+    },
+    "actions": {
+      "LOGIN": "Sign in",
+      "PAYMENT": "Payment",
+      "PAYMENT_NEW_RECIPIENT": "Payment to a new recipient",
+      "CREDENTIAL_CHANGE": "PIN or password change",
+      "LIMIT_CHANGE": "Limit change",
+      "PROFILE_CHANGE": "Contact details change",
+      "OTHER": "Other"
+    },
+    "methods": {
+      "PUSH": "In app",
+      "BIOMETRIC": "Fingerprint",
+      "OTP": "Code"
+    },
+    "count": {
+      "consentsApproved": "Approved",
+      "consentsPending": "Waiting",
+      "authenticators": "Authenticators",
+      "confirmationsApproved": "Confirmed actions"
+    }
   }
 }
