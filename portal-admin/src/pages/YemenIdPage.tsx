@@ -292,6 +292,7 @@ function CitizenDialog({ id, onClose }: { id: string; onClose: () => void }) {
               <THead>
                 <Tr>
                   <Th>{t("cid.started")}</Th>
+                  <Th>{t("cid.kindCol")}</Th>
                   <Th>{t("common.status")}</Th>
                   <Th>{t("cid.reason")}</Th>
                   <Th>{t("cid.fingerprintAttempts")}</Th>
@@ -301,6 +302,7 @@ function CitizenDialog({ id, onClose }: { id: string; onClose: () => void }) {
                 {q.data.enrollments.map((e) => (
                   <Tr key={e.id}>
                     <Td className="text-xs text-text-muted">{formatDate(e.createdAt)}</Td>
+                    <Td className="text-xs">{t(`cid.kind.${e.kind}`)}</Td>
                     <Td className="text-xs">{t(`cid.enrollmentStatus.${e.status}`, { defaultValue: e.status })}</Td>
                     <Td className="text-xs">{e.failureReason ? t(`cid.reasons.${e.failureReason}`, { defaultValue: e.failureReason }) : "—"}</Td>
                     <Td className="text-xs">{e.fingerprintAttempts}</Td>
@@ -344,6 +346,7 @@ function ReviewTab() {
             <THead>
               <Tr>
                 <Th>{t("cid.nationalNumber")}</Th>
+                <Th>{t("cid.kindCol")}</Th>
                 <Th>{t("cid.reason")}</Th>
                 <Th>{t("cid.documentAttempts")}</Th>
                 <Th>{t("cid.fingerprintAttempts")}</Th>
@@ -355,6 +358,9 @@ function ReviewTab() {
               {q.data.content.map((e) => (
                 <Tr key={e.id}>
                   <Td className="font-mono text-xs" dir="ltr">{e.maskedNationalNumber}</Td>
+                  <Td>
+                    <Badge tone={e.kind === "DEVICE_CHANGE" ? "amber" : "neutral"}>{t(`cid.kind.${e.kind}`)}</Badge>
+                  </Td>
                   <Td className="text-sm">{e.failureReason ? t(`cid.reasons.${e.failureReason}`, { defaultValue: e.failureReason }) : "—"}</Td>
                   <Td className="text-xs">{e.documentAttempts}</Td>
                   <Td className="text-xs">{e.fingerprintAttempts}</Td>

@@ -38,6 +38,11 @@ import java.util.*;
  * one fingerprint matched at MOI → device key. Each step is authorised by
  * the enrollment token handed out at start.
  *
+ * <p>The same steps move an active Yemen ID to a new phone (spec §4.5): a start
+ * for an {@code ACTIVE} national number is a {@code DEVICE_CHANGE}, and binding
+ * the new phone hands over to {@link DeviceChangeService}. A {@code REVOKED}
+ * citizen enrolls again from scratch; a {@code SUSPENDED} one is refused.
+ *
  * <p>Enrollment MOI calls are platform cost: they are not bank transactions,
  * so they are traced by {@code moi_request_id} in the MOI call log.
  */
@@ -62,6 +67,7 @@ public class EnrollmentService {
     private final CidRateLimiter rateLimiter;
     private final CidEnrollmentProperties props;
     private final CidFingerprintService fingerprints;
+    private final DeviceChangeService deviceChange;
     private final SecureRandom random = new SecureRandom();
 
     // ---------------------------------------------------------------- start
@@ -85,13 +91,10 @@ public class EnrollmentService {
                 .createdAt(now)
                 .updatedAt(now)
                 .build()));
-        switch (citizen.getStatus()) {
-            case ACTIVE -> throw new ApplicationException(ErrorCode.CONFLICT,
-                    "This national number already has an active Yemen ID. Moving to a new phone is not available yet.");
-            case SUSPENDED, REVOKED -> throw new ApplicationException(ErrorCode.CITIZEN_SUSPENDED,
-                    ErrorCode.CITIZEN_SUSPENDED.defaultMessage());
-            default -> { }
-        }
+        requireNotSuspended(citizen);
+        // An active Yemen ID moves to this phone; a pending or revoked one enrolls (again).
+        EnrollmentKind kind = citizen.getStatus() == CitizenStatus.ACTIVE
+                ? EnrollmentKind.DEVICE_CHANGE : EnrollmentKind.ENROLLMENT;
         if (fingerprintAttemptsToday(citizen.getId()) >= props.maxFingerprintAttemptsPerDayOrDefault()) {
             throw new ApplicationException(ErrorCode.ENROLLMENT_ATTEMPTS_EXCEEDED,
                     ErrorCode.ENROLLMENT_ATTEMPTS_EXCEEDED.defaultMessage());
@@ -100,6 +103,7 @@ public class EnrollmentService {
         String token = newToken();
         CidEnrollment enrollment = enrollments.save(CidEnrollment.builder()
                 .citizenId(citizen.getId())
+                .kind(kind)
                 .tokenHash(sha256Hex(token))
                 .status(EnrollmentStatus.STARTED)
                 .clientIp(clientIp)
@@ -107,7 +111,11 @@ public class EnrollmentService {
                 .createdAt(now)
                 .updatedAt(now)
                 .build());
-        return new EnrollmentStartResponse(enrollment.getId(), token, enrollment.getExpiresAt());
+        if (kind == EnrollmentKind.DEVICE_CHANGE) {
+            devices.findByCitizenIdAndStatus(citizen.getId(), DeviceStatus.ACTIVE)
+                    .ifPresent(current -> deviceChange.started(current, enrollment.getId()));
+        }
+        return new EnrollmentStartResponse(enrollment.getId(), token, enrollment.getExpiresAt(), kind.name());
     }
 
     // ------------------------------------------------------------- document
@@ -212,9 +220,11 @@ public class EnrollmentService {
         fingerprints.validate(capture, "enrollment " + e.getId());
 
         CidCitizen citizen = citizens.findById(e.getCitizenId()).orElseThrow();
+        requireNotSuspended(citizen);
         String number = encryptor.decrypt(citizen.getNationalNumberEnc(), NUMBER_CONTEXT);
         UUID requestId = Ids.uuidV7();
-        boolean match = fingerprints.match(requestId, null, number, capture, "CID_ENROLLMENT").match();
+        String channel = e.getKind() == EnrollmentKind.DEVICE_CHANGE ? "CID_DEVICE_CHANGE" : "CID_ENROLLMENT";
+        boolean match = fingerprints.match(requestId, null, number, capture, channel).match();
         e.setFingerprintAttempts(e.getFingerprintAttempts() + 1);
         if (match) {
             e.setStatus(EnrollmentStatus.BIOMETRIC_OK);
@@ -240,10 +250,14 @@ public class EnrollmentService {
 
         Instant now = Instant.now();
         CidCitizen citizen = citizens.findById(e.getCitizenId()).orElseThrow();
-        devices.findByCitizenIdAndStatus(citizen.getId(), DeviceStatus.ACTIVE).ifPresent(old -> {
-            old.setStatus(DeviceStatus.REPLACED);
-            devices.saveAndFlush(old);
-        });
+        requireNotSuspended(citizen);
+        // Decided by the citizen's state now, not at start: two first enrollments
+        // racing each other also end as a move to the later phone.
+        boolean moving = citizen.getStatus() == CitizenStatus.ACTIVE;
+        CidDevice old = devices.findByCitizenIdAndStatus(citizen.getId(), DeviceStatus.ACTIVE).map(d -> {
+            d.setStatus(DeviceStatus.REPLACED);
+            return devices.saveAndFlush(d);
+        }).orElse(null);
         CidDevice device = devices.save(CidDevice.builder()
                 .citizenId(citizen.getId())
                 .publicKeyJwk(key.toPublicJWK().toJSONString())
@@ -256,17 +270,22 @@ public class EnrollmentService {
                 .lastSeenAt(now)
                 .build());
 
-        citizen.setStatus(CitizenStatus.ACTIVE);
-        citizen.setEnrollmentLevel(EnrollmentLevel.DOC_FINGER);
         citizen.setDocCheckResult(DocCheckResult.PASS);
         citizen.setMoiRequestId(e.getMoiRequestId());
-        citizen.setEnrolledAt(now);
         citizen.setUpdatedAt(now);
+        if (!moving) {   // a move keeps the citizen's enrollment date and level
+            citizen.setStatus(CitizenStatus.ACTIVE);
+            citizen.setEnrollmentLevel(EnrollmentLevel.DOC_FINGER);
+            citizen.setEnrolledAt(now);
+        }
 
         e.setStatus(EnrollmentStatus.COMPLETED);
         e.setCompletedAt(now);
         e.setUpdatedAt(now);
-        return new DeviceBoundResponse(device.getId(), citizen.getStatus().name());
+        List<ClaimBindingResponse> authenticators = moving
+                ? deviceChange.completed(citizen, device, old) : List.of();
+        return new DeviceBoundResponse(device.getId(), citizen.getStatus().name(), e.getKind().name(),
+                authenticators);
     }
 
     // -------------------------------------------------------------- helpers
@@ -294,6 +313,12 @@ public class EnrollmentService {
             default -> "This enrollment step is not available yet.";
         };
         throw new ApplicationException(ErrorCode.CONFLICT, message);
+    }
+
+    private static void requireNotSuspended(CidCitizen citizen) {
+        if (citizen.getStatus() == CitizenStatus.SUSPENDED) {
+            throw new ApplicationException(ErrorCode.CITIZEN_SUSPENDED, ErrorCode.CITIZEN_SUSPENDED.defaultMessage());
+        }
     }
 
     private long fingerprintAttemptsToday(UUID citizenId) {

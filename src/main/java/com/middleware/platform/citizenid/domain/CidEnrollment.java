@@ -29,6 +29,11 @@ public class CidEnrollment {
     @Column(name = "citizen_id", nullable = false, updatable = false)
     private UUID citizenId;
 
+    @Enumerated(EnumType.STRING)
+    @Column(name = "kind", nullable = false, updatable = false, length = 20)
+    @Builder.Default
+    private EnrollmentKind kind = EnrollmentKind.ENROLLMENT;
+
     @Column(name = "token_hash", nullable = false, updatable = false, length = 64)
     private String tokenHash;
 

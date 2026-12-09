@@ -19,4 +19,6 @@ public interface CidChallengeRepository extends JpaRepository<CidChallenge, UUID
                                                                                      ChallengeStatus status, Instant now);
 
     List<CidChallenge> findByStatusAndExpiresAtBefore(ChallengeStatus status, Instant now);
+
+    List<CidChallenge> findByCitizenIdAndStatus(UUID citizenId, ChallengeStatus status);
 }

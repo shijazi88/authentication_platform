@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | Draft v0.8 — enrollment, consent, the authenticator, transaction confirmation, webhooks and the portal screens built (branch `feature/cid-foundation`) |
+| **Status** | Draft v0.9 — enrollment, consent, the authenticator, transaction confirmation, webhooks, the portal screens and device change built (branch `feature/cid-foundation`) |
 | **Date** | 2026-12-09 |
 | **Owner** | Rushd AI × Motabiq |
 | **Builds on** | `authentication-middleware` (Motabiq platform) — see `docs/ARCHITECTURE.md`, `docs/ICD.md`, `docs/PII_ENCRYPTION.md` |
@@ -91,6 +91,17 @@
 | 46 | Yemen ID admin data is for internal staff only: Super admin, Operation, Support and Auditor read; Super admin and Operation change status. Finance and the central-bank role have no access | Citizen data is not needed for billing or oversight |
 | 47 | Revoking a citizen is final: it also revokes their devices and authenticators; the citizen must enroll again | Matches a lost or stolen phone |
 | 48 | Client portal **Webhooks** page: add endpoint, send test, new secret, disable, recent deliveries with resend, and a developer guide; support sees a read-only Webhooks card on the client page | Backlog item 18 |
+
+### Changes in v0.9 (device change built)
+
+| # | Change | Why |
+|---|---|---|
+| 49 | **Moving to a new phone uses the enrollment steps** (§4.5): `enroll/start` for an `ACTIVE` national number returns `kind: DEVICE_CHANGE`; ID card + one fingerprint at MOI + new device key, same limits | One flow for the app; full re-verification as §8 requires |
+| 50 | The **old phone keeps working until the move completes**, and gets a push (`DEVICE_CHANGE_STARTED`) when one starts; on completion it is `REPLACED` and gets `DEVICE_REPLACED` | A failed or abandoned move never locks the citizen out; the real owner is warned |
+| 51 | On completion: pending confirmation requests become **`CANCELLED`** (unearned steps refunded with 1512, `challenge.cancelled` with `reason: DEVICE_CHANGED`); each authenticator gets a **new secret in the `enroll/{id}/device` response**; pending consents stay and can be answered on the new phone | Requests meant for the old phone are not approved on a new one; consents carry no money |
+| 52 | New event **`citizen.device_changed`** to every provider with an approved consent or an authenticator for the citizen: `{consentIds, bindingId, changedAt}` | A move is a risk signal providers may act on (e.g. a cooling-off period) |
+| 53 | A **`REVOKED`** citizen may enroll again from scratch (`kind: ENROLLMENT`); a **`SUSPENDED`** one still gets 1502 (support reactivates first). Suspending or revoking closes any enrollment or move in progress (`CITIZEN_SUSPENDED` / `CITIZEN_REVOKED`) | Matches what support is told when revoking; a move cannot reactivate a blocked citizen |
+| 54 | `device_rebind` stays unbilled (platform cost, like enrollment) until the [DECIDE] in §9 is settled | No provider asked for the move |
 
 ---
 
@@ -321,7 +332,7 @@ Rule: **one ACTIVE device per citizen** in v1. Binding a new device sets the old
 | provider_reference | varchar(64) | |
 | policy_raised | boolean | The policy asked for more than the provider did |
 | current_step | int | The step the citizen is on |
-| status | varchar(20) | `PENDING`, `APPROVED`, `REJECTED`, `EXPIRED`, `FAILED` |
+| status | varchar(20) | `PENDING`, `APPROVED`, `REJECTED`, `EXPIRED`, `FAILED`, `CANCELLED` (ended by the platform, e.g. a move to a new phone) |
 | expires_at | datetime(6) | Default 2 min **[DECIDE]** |
 | created_at, decided_at | datetime(6) | |
 
@@ -351,14 +362,15 @@ The challenge is `APPROVED` when every step is `APPROVED`; it is `REJECTED` or `
 | Column | Type | Notes |
 |---|---|---|
 | id | varchar(36) PK | `enrollmentId` |
-| citizen_id | FK | The `PENDING` citizen being enrolled |
+| citizen_id | FK | The citizen being enrolled (or moving to a new phone) |
+| kind | varchar(20) | `ENROLLMENT` or `DEVICE_CHANGE` (V33) |
 | token_hash | char(64) | SHA-256 of the enrollment token; the token itself is shown once |
 | status | varchar(20) | `STARTED`, `DOCUMENT_OK`, `BIOMETRIC_OK`, `COMPLETED`, `REVIEW`, `FAILED` |
 | document_id | FK cid_documents | The passing document |
 | document_attempts | int | Max 3 per enrollment, then `FAILED` |
 | fingerprint_attempts | int | MOI calls by this enrollment; summed per citizen over 24 h (max 3, then `REVIEW`) |
 | moi_request_id | varchar(36) | Request id of the MOI `MATCH` |
-| failure_reason | varchar(40) | e.g. `DOCUMENT_ATTEMPTS`, `FINGERPRINT_ATTEMPTS`, `SDK_REVIEW` |
+| failure_reason | varchar(40) | e.g. `DOCUMENT_ATTEMPTS`, `FINGERPRINT_ATTEMPTS`, `SDK_REVIEW`, `CLOSED_BY_SUPPORT`, `CITIZEN_SUSPENDED`, `CITIZEN_REVOKED` |
 | client_ip | varchar(64) | |
 | expires_at | datetime(6) | Start + 30 min |
 | created_at, updated_at, completed_at | datetime(6) | |
@@ -403,7 +415,7 @@ Pass rule (all must hold): document `PASS` · OCR number = entered number · fin
 - No SMS step in v1. Abuse of `enroll/start` is held back by app attestation and rate limits per IP and per national number.
 - The CID NFIQ 2 minimum is a separate setting from the fingerprint-scanner minimum, calibrated on Phase 0 test data, because contactless prints score differently.
 - Failure handling: max 3 fingerprint attempts (MOI calls) per 24h per national number, then the enrollment goes to `REVIEW` and new starts return 1509. Bad captures (1003/1004) never reach MOI and do not count.
-- An `ACTIVE` national number cannot start a new enrollment (409) until device change (§4.5) is built; a `SUSPENDED` or `REVOKED` one gets 1502.
+- A start for an `ACTIVE` national number is a move to a new phone (§4.5, `kind: DEVICE_CHANGE`); a `REVOKED` one enrolls again from scratch; a `SUSPENDED` one gets 1502.
 
 **Document step (built).** The app sends the SDK's result; the platform applies its own rules:
 
@@ -499,8 +511,29 @@ sequenceDiagram
 
 TOTP verification rules (RFC 6238): window ±1 step, reject `step ≤ last_used_step` (replay), 5 failures → binding `LOCKED` for 15 min, 10 → `REVOKED` **[DECIDE]**.
 
-### 4.5 Device change / recovery
-New phone → full re-verification (document + contactless fingerprint at MOI). Old device `REPLACED`, all its pending challenges `CANCELLED`, providers notified with `citizen.device_changed`. Each active OTP binding gets a **new secret** delivered to the new device (§4.3 step 4); codes from the old phone stop working.
+### 4.5 Device change / recovery (built)
+New phone → full re-verification through the enrollment steps (§4.1): ID card + one contactless fingerprint at MOI + a new device key. There is no shortcut through the old phone, so a lost or broken phone is recovered the same way.
+
+1. `POST /app/v1/enroll/start` for an `ACTIVE` national number answers `kind: DEVICE_CHANGE`. The old phone gets a push `DEVICE_CHANGE_STARTED` (no details) and **keeps working** until the move completes; an abandoned or failed move changes nothing.
+2. `document` and `biometrics` as in §4.1, with the same limits (3 scans, 3 fingerprints per 24 h, then `REVIEW` — the admin queue shows the type *Move to new phone*). The MOI call is logged with channel `CID_DEVICE_CHANGE`.
+3. `POST /app/v1/enroll/{id}/device` binds the new key. In the same transaction:
+   - the old device becomes `REPLACED` (its signatures are refused from now on) and gets a push `DEVICE_REPLACED`, so the app can wipe its keys and secrets;
+   - every `PENDING` challenge becomes `CANCELLED`: steps not decided are `SKIPPED` and refunded (1512), and the provider gets `challenge.cancelled` with `reason: DEVICE_CHANGED`;
+   - every usable authenticator (`CLAIMED`, `ACTIVE`, `LOCKED`) gets a **new secret** encrypted to the new device's key; codes from the old phone stop working at once. Status, lock and failure counters are kept. A QR not claimed yet can still be claimed from the new phone;
+   - each provider with an approved consent or an authenticator for the citizen gets `citizen.device_changed`;
+   - pending consents stay pending and appear in the new phone's inbox;
+   - the citizen keeps their enrollment date and level.
+
+Response of `enroll/{id}/device` after a move:
+```json
+{ "deviceId": "0193…", "citizenStatus": "ACTIVE", "kind": "DEVICE_CHANGE",
+  "authenticators": [ { "bindingId": "0193…", "providerName": "Example Telecom",
+                        "encryptedSecret": "eyJ…(JWE ECDH-ES+A256KW to the new device key)",
+                        "algorithm": "SHA1", "digits": 6, "period": 30 } ] }
+```
+The app stores each secret like a freshly claimed one (§4.3 step 5). For a first enrollment `kind` is `ENROLLMENT` and `authenticators` is empty.
+
+**Blocked citizens.** `SUSPENDED` → 1502 at every step (support reactivates first). `REVOKED` → the next start is a fresh `ENROLLMENT`; old devices and authenticators stay revoked, so providers must ask for consent and bind again. Suspending or revoking from the admin portal also fails any enrollment or move in progress (`CITIZEN_SUSPENDED` / `CITIZEN_REVOKED`).
 
 ---
 
@@ -624,7 +657,7 @@ Plaintext inside the JWE:
 
 Support can read the same lists at `GET /admin/tenants/{tenantId}/webhooks[/{id}/deliveries]`.
 
-**Events:** `consent.approved`, `consent.rejected`, `consent.expired`, `challenge.approved`, `challenge.rejected`, `challenge.failed`, `challenge.expired`, `otp_binding.activated`, `otp_binding.locked`, `otp_binding.revoked`, `webhook.test`. Later: `citizen.device_changed`, `citizen.suspended`.
+**Events:** `consent.approved`, `consent.rejected`, `consent.expired`, `challenge.approved`, `challenge.rejected`, `challenge.failed`, `challenge.expired`, `challenge.cancelled`, `otp_binding.activated`, `otp_binding.locked`, `otp_binding.revoked`, `citizen.device_changed`, `webhook.test`. Later: `citizen.suspended`.
 
 **Request:**
 ```http
@@ -639,7 +672,7 @@ X-Motabiq-Signature: v1=hex(HMAC-SHA256(secret, timestamp + "." + body))
   "data": { "consentId": "0193a6…", "status": "APPROVED", "purpose": "SERVICE_REGISTRATION",
             "reference": "SIM-2026-000123", "rejectReason": null } }
 ```
-- `data` holds ids and statuses only (consents: consentId, status, purpose, reference, rejectReason · challenges: challengeId, status, actionType, reference, steps · authenticator: bindingId, consentId, status, lockedUntil, reason). Fetch details with GET.
+- `data` holds ids and statuses only (consents: consentId, status, purpose, reference, rejectReason · challenges: challengeId, status, actionType, reference, steps, and `reason` when cancelled · authenticator: bindingId, consentId, status, lockedUntil, reason · device change: consentIds, bindingId, changedAt). Fetch details with GET.
 - A 2xx answer is delivered. Anything else, a timeout (5 s connect, 10 s total) or a refused address is retried after 1 m, 5 m, 15 m, 1 h and 6 h; then the delivery is `DEAD` and can be resent from the portal.
 - Providers must check the signature, reject timestamps older than 5 minutes, and dedupe on `X-Motabiq-Event-Id` (a delivery can arrive twice).
 - URLs must be `https` and resolve only to public addresses (no private, loopback, link-local or carrier-NAT ranges); this is checked at registration and before each delivery. Redirects are never followed.
@@ -711,7 +744,7 @@ Server checks, in order: header well-formed · |ts − now| ≤ 60 s · device `
   "displayHash": "sha256…", "method": "PUSH", "iat": 1765270992 }
 ```
 
-**Push payload carries no PII** — only `{type, id}`; the app fetches details over the signed API.
+**Push payload carries no PII** — only `{type, id}`; the app fetches details over the signed API. Types: `CONSENT`, `CHALLENGE`, `DEVICE_CHANGE_STARTED` (to the current phone when a move to another phone starts), `DEVICE_REPLACED` (to the old phone when the move completes).
 
 ---
 
@@ -795,7 +828,7 @@ insert into service_operations (id, service_id, code, name, default_unit_price, 
 | L3 Push approval | `auth_push` | The citizen answers the push (approve or reject). Expired, skipped or undelivered pushes are free |
 | Account opening bundle | `consent_open` | The consent is `APPROVED` (includes the MOI match). Rejected, expired and cancelled consents are free |
 | Document verification (standalone) | `doc_verify` | A check returns a result **[DECIDE]** whether this is sold standalone in v1 |
-| Device re-binding | `device_rebind` | A re-binding succeeds — charged to **[DECIDE]** the citizen's primary provider or platform cost |
+| Device re-binding | `device_rebind` | A re-binding succeeds — charged to **[DECIDE]** the citizen's primary provider or platform cost. Until decided: platform cost, not billed (the move is built, §4.5) |
 | Monthly subscription | existing `plans.base_fee_minor` | Monthly per tenant |
 | Setup fee | manual wallet ledger entry (existing admin top-up/adjust flow) | One-time |
 | Volume packages | `plan_entitlements.unit_price_override` + `monthly_quota` | Per plan |
@@ -851,6 +884,7 @@ Same envelope and numbering as the existing API: `{"errorCode": 1501, "error": "
 | 429 | 1509 | `ENROLLMENT_ATTEMPTS_EXCEEDED` | 3 fingerprint attempts in 24 h for this national number |
 | 410 | 1510 | `ENROLLMENT_EXPIRED` | Enrollment session older than 30 min |
 | 409 | 1511 | `CONSENT_DECLINED` | Recorded on the transaction of a declined consent (refunded) |
+| 409 | 1512 | `CHALLENGE_CANCELLED` | Recorded on the refunded steps of a challenge cancelled by the platform (e.g. a move to a new phone) |
 | 400 | 1001 | `BAD_REQUEST` | Existing: plaintext body or undecryptable JWE |
 | 400 | 1003 / 1004 | existing | Fingerprint quality / format rejected (not billed) |
 | 402 | 1403 | `INSUFFICIENT_FUNDS` | Existing wallet rule |
@@ -903,8 +937,8 @@ Same envelope and numbering as the existing API: `{"errorCode": 1501, "error": "
 21. Migrations: challenges, challenge steps (built); per-provider risk policies (open)
 22. `/api/v1/cid/challenges` with the step-based policy engine (built)
 23. `PUSH` and `BIOMETRIC` (fingerprint) steps; OTP step through the code check (built)
-24. Billing for `auth_push`, `auth_bio` (built), `device_rebind`; tenant reports
-25. Device change / recovery flow
+24. Billing for `auth_push`, `auth_bio` (built), `device_rebind` (open — platform cost until decided); tenant reports
+25. Device change / recovery flow (built)
 26. Postman collection + ICD update (`docs/ICD.md` new chapter) + provider handover doc
 27. Security review + pen test
 

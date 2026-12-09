@@ -750,7 +750,8 @@
           "approved": "تم تأكيد العملية",
           "rejected": "رُفض تأكيد العملية",
           "failed": "فشل تأكيد العملية",
-          "expired": "انتهت مهلة التأكيد"
+          "expired": "انتهت مهلة التأكيد",
+          "cancelled": "أُلغي تأكيد العملية"
         },
         "otp_binding": {
           "activated": "تم تفعيل أداة التحقق",
@@ -759,6 +760,9 @@
         },
         "webhook": {
           "test": "حدث تجريبي"
+        },
+        "citizen": {
+          "device_changed": "انتقل العميل إلى هاتف جديد"
         }
       }
     }
@@ -1148,13 +1152,20 @@
       "TAMPER_SUSPECTED": "اشتباه في تلاعب بالبطاقة",
       "FINGERPRINT_ATTEMPTS": "تجاوز عدد محاولات البصمة",
       "DOCUMENT_ATTEMPTS": "تجاوز عدد محاولات البطاقة",
-      "CLOSED_BY_SUPPORT": "أُغلق من قبل الدعم"
+      "CLOSED_BY_SUPPORT": "أُغلق من قبل الدعم",
+      "CITIZEN_SUSPENDED": "المواطن معلّق",
+      "CITIZEN_REVOKED": "المواطن ملغى"
     },
     "fingerprintAttempts": "محاولات البصمة",
     "documentAttempts": "محاولات البطاقة",
     "reviewClosed": "تم إغلاق طلب التسجيل",
     "reviewIntro": "طلبات تسجيل توقفت لتراجعها جهة بشرية. أغلق ما لا ينبغي استكماله — ويمكن للمواطن حينها البدء من جديد.",
-    "reviewEmpty": "لا يوجد ما ينتظر المراجعة."
+    "reviewEmpty": "لا يوجد ما ينتظر المراجعة.",
+    "kindCol": "النوع",
+    "kind": {
+      "ENROLLMENT": "تسجيل جديد",
+      "DEVICE_CHANGE": "نقل إلى هاتف جديد"
+    }
   },
   "tenantWebhooks": {
     "title": "الإشعارات الفورية",

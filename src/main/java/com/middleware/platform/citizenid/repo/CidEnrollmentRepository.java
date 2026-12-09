@@ -9,6 +9,7 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 import java.time.Instant;
+import java.util.Collection;
 import java.util.List;
 import java.util.UUID;
 
@@ -24,4 +25,6 @@ public interface CidEnrollmentRepository extends JpaRepository<CidEnrollment, UU
     List<CidEnrollment> findTop20ByCitizenIdOrderByCreatedAtDesc(UUID citizenId);
 
     long countByStatus(EnrollmentStatus status);
+
+    List<CidEnrollment> findByCitizenIdAndStatusIn(UUID citizenId, Collection<EnrollmentStatus> statuses);
 }

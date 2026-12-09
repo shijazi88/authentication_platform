@@ -750,7 +750,8 @@
           "approved": "Confirmation approved",
           "rejected": "Confirmation declined",
           "failed": "Confirmation failed",
-          "expired": "Confirmation expired"
+          "expired": "Confirmation expired",
+          "cancelled": "Confirmation cancelled"
         },
         "otp_binding": {
           "activated": "Authenticator activated",
@@ -759,6 +760,9 @@
         },
         "webhook": {
           "test": "Test event"
+        },
+        "citizen": {
+          "device_changed": "Customer moved to a new phone"
         }
       }
     }
@@ -1148,13 +1152,20 @@
       "TAMPER_SUSPECTED": "Possible ID card tampering",
       "FINGERPRINT_ATTEMPTS": "Too many fingerprint attempts",
       "DOCUMENT_ATTEMPTS": "Too many ID card attempts",
-      "CLOSED_BY_SUPPORT": "Closed by support"
+      "CLOSED_BY_SUPPORT": "Closed by support",
+      "CITIZEN_SUSPENDED": "Citizen suspended",
+      "CITIZEN_REVOKED": "Citizen revoked"
     },
     "fingerprintAttempts": "Fingerprint attempts",
     "documentAttempts": "ID card attempts",
     "reviewClosed": "Enrollment closed",
     "reviewIntro": "Enrollments stopped for a person to look at. Close the ones that should not continue — the citizen can then start again.",
-    "reviewEmpty": "Nothing waiting for review."
+    "reviewEmpty": "Nothing waiting for review.",
+    "kindCol": "Type",
+    "kind": {
+      "ENROLLMENT": "New enrollment",
+      "DEVICE_CHANGE": "Move to new phone"
+    }
   },
   "tenantWebhooks": {
     "title": "Webhooks",

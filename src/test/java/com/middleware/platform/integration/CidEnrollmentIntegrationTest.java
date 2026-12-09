@@ -138,8 +138,8 @@ class CidEnrollmentIntegrationTest {
                 .then().statusCode(401);
         given().contentType(ContentType.JSON).body(body).put("/app/v1/device/push-token").then().statusCode(401);
 
-        // The national number is now taken.
-        start(number).then().statusCode(409);
+        // The national number is now active: starting again moves it to a new phone.
+        start(number).then().statusCode(201).body("kind", org.hamcrest.Matchers.equalTo("DEVICE_CHANGE"));
     }
 
     @Test

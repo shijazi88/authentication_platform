@@ -218,6 +218,28 @@ public class OtpBindingService {
         binding.setUpdatedAt(Instant.now());
     }
 
+    /**
+     * Moves the citizen's authenticators to a new phone (spec §4.5): each usable
+     * one gets a new secret, encrypted to the new device's key, so codes from the
+     * old phone stop working at once. Status, lock and failure counters are kept;
+     * a QR not claimed yet can still be claimed from the new phone.
+     */
+    @Transactional
+    public List<ClaimBindingResponse> moveToDevice(UUID citizenId, CidDevice device) {
+        Instant now = Instant.now();
+        List<ClaimBindingResponse> moved = new ArrayList<>();
+        for (CidOtpBinding binding : bindings.findByCitizenIdAndStatusIn(citizenId, USABLE)) {
+            byte[] secret = Totp.newSecret();
+            binding.setSecretEnc(encryptor.encrypt(Base64.getEncoder().encodeToString(secret), SECRET_CONTEXT));
+            binding.setDeviceId(device.getId());
+            binding.setUpdatedAt(now);
+            String provider = tenants.findById(binding.getTenantId()).map(Tenant::getLegalName).orElse("");
+            moved.add(new ClaimBindingResponse(binding.getId(), provider,
+                    encryptToDevice(device, Totp.base32(secret)), Totp.ALGORITHM, Totp.DIGITS, Totp.PERIOD_SECONDS));
+        }
+        return moved;
+    }
+
     // -------------------------------------------------------------- helpers
 
     private String encryptToDevice(CidDevice device, String base32Secret) {

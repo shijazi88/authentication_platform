@@ -23,6 +23,8 @@ export type EnrollmentSummary = {
   id: string;
   citizenId: string;
   maskedNationalNumber: string;
+  /** ENROLLMENT, or DEVICE_CHANGE when an active Yemen ID moves to a new phone. */
+  kind: "ENROLLMENT" | "DEVICE_CHANGE";
   status: string;
   failureReason: string | null;
   documentAttempts: number;

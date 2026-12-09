@@ -269,6 +269,18 @@ public class ChallengeService {
         return expired.size();
     }
 
+    /**
+     * Ends every pending challenge of a citizen — used when they move to a new
+     * phone (spec §4.5). Steps not decided are refunded and each provider gets
+     * {@code challenge.cancelled} with the reason.
+     */
+    @Transactional
+    public int cancelPending(UUID citizenId, String reason) {
+        List<CidChallenge> pending = challenges.findByCitizenIdAndStatus(citizenId, ChallengeStatus.PENDING);
+        pending.forEach(c -> finish(c, ChallengeStatus.CANCELLED, reason));
+        return pending.size();
+    }
+
     // -------------------------------------------------------------- helpers
 
     private void settleStep(CidChallengeStep step, StepStatus status, boolean earned, CidChallenge c,
@@ -316,17 +328,25 @@ public class ChallengeService {
         }
     }
 
-    /** Ends the challenge; steps not decided are refunded. */
     private void finish(CidChallenge c, ChallengeStatus status) {
+        finish(c, status, null);
+    }
+
+    /** Ends the challenge; steps not decided are refunded. */
+    private void finish(CidChallenge c, ChallengeStatus status, String reason) {
         Instant now = Instant.now();
+        ErrorCode refundCode = switch (status) {
+            case EXPIRED -> ErrorCode.CHALLENGE_EXPIRED;
+            case CANCELLED -> ErrorCode.CHALLENGE_CANCELLED;
+            default -> ErrorCode.CONSENT_DECLINED;
+        };
         for (CidChallengeStep s : steps.findByChallengeIdOrderByStepOrder(c.getId())) {
             if (s.getStatus() == StepStatus.PENDING || s.getStatus() == StepStatus.WAITING) {
                 s.setStatus(status == ChallengeStatus.EXPIRED && s.getStatus() == StepStatus.PENDING
                         ? StepStatus.EXPIRED : StepStatus.SKIPPED);
                 s.setUpdatedAt(now);
                 steps.save(s);
-                billing.release(c.getTenantId(), s.getTransactionId(), s.getUnitPriceMinor(),
-                        status == ChallengeStatus.EXPIRED ? ErrorCode.CHALLENGE_EXPIRED : ErrorCode.CONSENT_DECLINED,
+                billing.release(c.getTenantId(), s.getTransactionId(), s.getUnitPriceMinor(), refundCode,
                         "Step not reached: challenge " + status.name().toLowerCase(Locale.ROOT),
                         Map.of("challenge", c.getId().toString(), "method", s.getMethod().name()));
             }
@@ -335,11 +355,14 @@ public class ChallengeService {
         c.setDecidedAt(now);
         c.setUpdatedAt(now);
         challenges.save(c);
+        Map<String, Object> data = event(c);
+        if (reason != null) data.put("reason", reason);
         webhooks.publish(c.getTenantId(), switch (status) {
             case REJECTED -> WebhookEvents.CHALLENGE_REJECTED;
             case FAILED -> WebhookEvents.CHALLENGE_FAILED;
+            case CANCELLED -> WebhookEvents.CHALLENGE_CANCELLED;
             default -> WebhookEvents.CHALLENGE_EXPIRED;
-        }, event(c));
+        }, data);
     }
 
     /** Webhook data: ids and statuses only. */

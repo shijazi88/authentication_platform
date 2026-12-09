@@ -10,9 +10,11 @@ export const WEBHOOK_EVENTS = [
   "challenge.rejected",
   "challenge.failed",
   "challenge.expired",
+  "challenge.cancelled",
   "otp_binding.activated",
   "otp_binding.locked",
   "otp_binding.revoked",
+  "citizen.device_changed",
 ] as const;
 
 export type WebhookEndpoint = {

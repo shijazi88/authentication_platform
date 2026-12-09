@@ -24,6 +24,7 @@ import java.time.Instant;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -35,6 +36,9 @@ import java.util.UUID;
 @Service
 @RequiredArgsConstructor
 public class CidAdminService {
+
+    private static final Set<EnrollmentStatus> IN_PROGRESS =
+            EnumSet.of(EnrollmentStatus.STARTED, EnrollmentStatus.DOCUMENT_OK, EnrollmentStatus.BIOMETRIC_OK);
 
     private final CidCitizenRepository citizens;
     private final CidDeviceRepository devices;
@@ -79,8 +83,10 @@ public class CidAdminService {
     }
 
     /**
-     * ACTIVE ⇄ SUSPENDED; anything but REVOKED → REVOKED. Revoking is final: the
-     * devices and every authenticator for the citizen are revoked too.
+     * ACTIVE ⇄ SUSPENDED; anything but REVOKED → REVOKED. Revoking is final for the
+     * current setup: the devices and every authenticator are revoked too, and the
+     * citizen can only enroll again from scratch. Suspending or revoking also closes
+     * any enrollment or move to a new phone still in progress.
      */
     @Transactional
     public AdminCitizenDetail setStatus(UUID id, CitizenStatus target) {
@@ -99,6 +105,13 @@ public class CidAdminService {
         Instant now = Instant.now();
         c.setStatus(target);
         c.setUpdatedAt(now);
+        if (target != CitizenStatus.ACTIVE) {
+            enrollments.findByCitizenIdAndStatusIn(id, IN_PROGRESS).forEach(e -> {
+                e.setStatus(EnrollmentStatus.FAILED);
+                e.setFailureReason("CITIZEN_" + target.name());
+                e.setUpdatedAt(now);
+            });
+        }
         if (target == CitizenStatus.REVOKED) {
             devices.findByCitizenIdOrderByBoundAtDesc(id).stream()
                     .filter(d -> d.getStatus() == DeviceStatus.ACTIVE)
@@ -141,7 +154,7 @@ public class CidAdminService {
     }
 
     private static AdminEnrollmentSummary enrollment(CidEnrollment e, String masked) {
-        return new AdminEnrollmentSummary(e.getId(), e.getCitizenId(), masked, e.getStatus().name(),
+        return new AdminEnrollmentSummary(e.getId(), e.getCitizenId(), masked, e.getKind().name(), e.getStatus().name(),
                 e.getFailureReason(), e.getDocumentAttempts(), e.getFingerprintAttempts(), e.getCreatedAt(),
                 e.getCompletedAt());
     }
