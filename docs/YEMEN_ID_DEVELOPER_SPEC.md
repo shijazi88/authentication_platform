@@ -118,7 +118,7 @@
 
 | # | Change | Why |
 |---|---|---|
-| 61 | **Flutter app** in `mobile/yemen_id` (iOS 15+, Android 7+): enrollment and move to a new phone, requests (consents, confirmations), codes (built-in authenticator), settings; MOTABIQ theme, Arabic first + English, light and dark | Backlog item 12; one codebase for both platforms |
+| 61 | **Flutter app** in its own repository, `motabiq_mobile` (iOS 15+, Android 7+): enrollment and move to a new phone, requests (consents, confirmations), codes (built-in authenticator), settings; MOTABIQ theme, Arabic first + English, light and dark | Backlog item 12; one codebase for both platforms |
 | 62 | Device key in the **Secure Enclave** / **Android Keystore** through the app's own platform channel (sign + ECDH on the same key); Android < 12 keeps a software key sealed by a Keystore AES key | Android Keystore supports ECDH only from API 31 |
 | 63 | The app signs requests and codes with the **server's clock** (from the `Date` header) | Cheap phones often have wrong clocks; the server allows ±60 s |
 | 64 | The ID card / fingerprint **SDK is a seam** (`IdentitySdk`); a demo stands in on dev and test servers until the vendor is chosen | Phase 0 decision pending |
@@ -814,7 +814,7 @@ HMS (Huawei phones without Google services) is still **[DECIDE]**; HMS devices a
 
 ## 7. Mobile app requirements
 
-The app lives in `mobile/yemen_id` (Flutter); its README covers running it against a local backend and the tests. Built so far: everything below except the vendor SDK, push wiring, attestation and screenshot blocking.
+The app lives in its own repository, **`motabiq_mobile`** (github.com/shijazi88/motabiq_mobile, Flutter); its README covers running it against a local backend from this repo and the tests. Built so far: everything below except the vendor SDK, push wiring, attestation and screenshot blocking.
 
 | Area | Requirement |
 |---|---|
