@@ -1,5 +1,7 @@
 package com.middleware.platform.citizenid.service;
 
+import com.middleware.platform.citizenid.domain.CidFingerprintCheck;
+
 import com.middleware.platform.citizenid.config.CidEnrollmentProperties;
 import com.middleware.platform.citizenid.crypto.EnvelopeEncryptor;
 import com.middleware.platform.citizenid.crypto.PepperedHasher;
@@ -217,14 +219,17 @@ public class EnrollmentService {
             throw new ApplicationException(ErrorCode.ENROLLMENT_ATTEMPTS_EXCEEDED,
                     ErrorCode.ENROLLMENT_ATTEMPTS_EXCEEDED.defaultMessage());
         }
-        fingerprints.validate(capture, "enrollment " + e.getId());
+        String flow = e.getKind() == EnrollmentKind.DEVICE_CHANGE
+                ? CidFingerprintCheck.DEVICE_CHANGE : CidFingerprintCheck.ENROLLMENT;
+        UUID checkId = fingerprints.validate(capture, "enrollment " + e.getId(),
+                new CidFingerprintChecks.Context(flow, e.getId(), e.getCitizenId(), null));
 
         CidCitizen citizen = citizens.findById(e.getCitizenId()).orElseThrow();
         requireNotSuspended(citizen);
         String number = encryptor.decrypt(citizen.getNationalNumberEnc(), NUMBER_CONTEXT);
         UUID requestId = Ids.uuidV7();
         String channel = e.getKind() == EnrollmentKind.DEVICE_CHANGE ? "CID_DEVICE_CHANGE" : "CID_ENROLLMENT";
-        boolean match = fingerprints.match(requestId, null, number, capture, channel).match();
+        boolean match = fingerprints.match(requestId, null, number, capture, channel, checkId).match();
         e.setFingerprintAttempts(e.getFingerprintAttempts() + 1);
         if (match) {
             e.setStatus(EnrollmentStatus.BIOMETRIC_OK);

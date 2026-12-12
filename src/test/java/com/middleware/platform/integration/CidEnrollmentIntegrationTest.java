@@ -3,6 +3,11 @@ package com.middleware.platform.integration;
 import com.middleware.platform.citizenid.domain.CidCitizen;
 import com.middleware.platform.citizenid.domain.CitizenStatus;
 import com.middleware.platform.citizenid.repo.CidCitizenRepository;
+import com.middleware.platform.citizenid.repo.CidFingerprintCheckRepository;
+import com.middleware.platform.citizenid.service.CidRelationsService;
+import com.middleware.platform.common.error.ApplicationException;
+import com.middleware.platform.common.error.ErrorCode;
+import org.springframework.data.domain.PageRequest;
 import com.middleware.platform.citizenid.crypto.PepperedHasher;
 import com.middleware.platform.connector.spi.ConnectorRequest;
 import com.middleware.platform.connector.spi.ConnectorResponse;
@@ -53,6 +58,7 @@ class CidEnrollmentIntegrationTest {
     /** base64 of "GOOD" → MOI stub answers MATCH; anything else → NO_MATCH. */
     static final String MATCHING_PRINT = "R09PRA==";
     static final String OTHER_PRINT = "QkFE";
+    static final String UNKNOWN_NUMBER_PRINT = "VU5LTk9XTg==";   // the stub answers "number not found"
     static final AtomicReference<ConnectorRequest> lastMoiCall = new AtomicReference<>();
 
     @TestConfiguration
@@ -67,6 +73,9 @@ class CidEnrollmentIntegrationTest {
                 public ConnectorResponse invoke(ConnectorRequest request) {
                     lastMoiCall.set(request);
                     Map<String, Object> bio = (Map<String, Object>) request.payload().get("biometrics");
+                    if (UNKNOWN_NUMBER_PRINT.equals(bio.get("image"))) {
+                        throw new ApplicationException(ErrorCode.NOT_FOUND, "National number not found in Yemen ID");
+                    }
                     String verdict = MATCHING_PRINT.equals(bio.get("image")) ? "MATCH" : "NO_MATCH";
                     Map<String, Object> payload = new HashMap<>();
                     payload.put("verification", Map.of("verification", verdict));
@@ -79,6 +88,8 @@ class CidEnrollmentIntegrationTest {
     @LocalServerPort int port;
     @Autowired CidCitizenRepository citizens;
     @Autowired PepperedHasher hasher;
+    @Autowired CidFingerprintCheckRepository checks;
+    @Autowired CidRelationsService relations;
 
     RSAKey appKey;
 
@@ -113,6 +124,18 @@ class CidEnrollmentIntegrationTest {
         ConnectorRequest moi = lastMoiCall.get();
         assertThat(moi.tenantId()).isNull();
         assertThat(moi.payload()).containsEntry("nationalNumber", number);
+        // Support trail (V35): one check, matched, tied to the MOI call log.
+        assertThat(checks.search(null, null, null, UUID.fromString(id), null, PageRequest.of(0, 10)).getContent())
+                .singleElement().satisfies(c -> {
+                    assertThat(c.getFlow()).isEqualTo("ENROLLMENT");
+                    assertThat(c.getOutcome()).isEqualTo("MATCH");
+                    assertThat(c.getFingerPosition()).isEqualTo(2);
+                    assertThat(c.getMoiRequestId()).isEqualTo(moi.requestId());
+                    assertThat(c.getMoiDurationMs()).isNotNull();
+                });
+        assertThat(relations.fingerprintChecks("enrollment", null, null, UUID.fromString(id), null,
+                PageRequest.of(0, 10)).getContent())
+                .singleElement().satisfies(r -> assertThat(r.maskedNationalNumber()).endsWith(number.substring(8)));
 
         ECKey deviceKey = new ECKeyGenerator(Curve.P_256).generate();
         Map<String, Object> bound = given().contentType(ContentType.JSON).header("X-Enrollment-Token", token)
@@ -168,9 +191,36 @@ class CidEnrollmentIntegrationTest {
                     .body("result", org.hamcrest.Matchers.equalTo("NO_MATCH"))
                     .body("attemptsLeft", org.hamcrest.Matchers.equalTo(left));
         }
+        assertThat(checks.search(null, "NO_MATCH", null, UUID.fromString(id), null, PageRequest.of(0, 10))
+                .getTotalElements()).isEqualTo(3);
         post(id, token, "biometrics", encrypted(Map.of("fingerPosition", 1, "image", MATCHING_PRINT)))
                 .then().statusCode(409);   // under review now
         start(number).then().statusCode(429).body("errorCode", org.hamcrest.Matchers.equalTo(1509));
+    }
+
+    @Test
+    @DisplayName("a number MOI doesn't know answers 404 / 1301, isn't counted, and the check keeps MOI's reason")
+    void unknownNumberIsRecorded() throws Exception {
+        String number = randomNumber();
+        Map<String, Object> started = start(number).then().statusCode(201).extract().jsonPath().getMap("$");
+        String id = (String) started.get("enrollmentId");
+        String token = (String) started.get("enrollmentToken");
+        post(id, token, "document", encrypted(Map.of("ocrNationalNumber", number, "sdkVerdict", "PASS")))
+                .then().statusCode(200).body("result", org.hamcrest.Matchers.equalTo("PASS"));
+
+        post(id, token, "biometrics", encrypted(Map.of("fingerPosition", 2, "image", UNKNOWN_NUMBER_PRINT)))
+                .then().statusCode(404).body("errorCode", org.hamcrest.Matchers.equalTo(1301));
+
+        assertThat(checks.search(null, null, null, UUID.fromString(id), null, PageRequest.of(0, 10)).getContent())
+                .singleElement().satisfies(c -> {
+                    assertThat(c.getOutcome()).isEqualTo("NOT_FOUND");
+                    assertThat(c.getErrorCode()).isEqualTo(1301);
+                    assertThat(c.getErrorMessage()).contains("not found");
+                    assertThat(c.getMoiRequestId()).isNotNull();
+                });
+        // Not an attempt: the citizen can scan again.
+        post(id, token, "biometrics", encrypted(Map.of("fingerPosition", 2, "image", MATCHING_PRINT)))
+                .then().statusCode(200).body("result", org.hamcrest.Matchers.equalTo("MATCH"));
     }
 
     @Test

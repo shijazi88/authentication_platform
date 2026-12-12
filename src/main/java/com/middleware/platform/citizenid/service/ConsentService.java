@@ -1,5 +1,7 @@
 package com.middleware.platform.citizenid.service;
 
+import com.middleware.platform.citizenid.domain.CidFingerprintCheck;
+
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.middleware.platform.citizenid.config.CidConsentProperties;
@@ -192,12 +194,13 @@ public class ConsentService {
 
         CidFingerprintService.Capture capture = CidFingerprintService.capture(
                 appKeys.decrypt(req.fingerprint() == null ? null : req.fingerprint().encryptedPayload()));
-        fingerprints.validate(capture, "consent " + c.getId());
+        UUID checkId = fingerprints.validate(capture, "consent " + c.getId(), new CidFingerprintChecks.Context(
+                CidFingerprintCheck.CONSENT, c.getId(), c.getCitizenId(), c.getTenantId()));
         CidCitizen citizen = citizens.findById(c.getCitizenId()).orElseThrow();
         String number = encryptor.decrypt(citizen.getNationalNumberEnc(), EnrollmentService.NUMBER_CONTEXT);
         // The consent's transaction id ties the MOI call log to the provider's transaction.
         CidFingerprintService.Outcome outcome = fingerprints.match(c.getTransactionId(), c.getTenantId(), number,
-                capture, "CID_CONSENT");
+                capture, "CID_CONSENT", checkId);
 
         c.setBiometricAttempts(c.getBiometricAttempts() + 1);
         if (!outcome.match()) {

@@ -1,5 +1,7 @@
 package com.middleware.platform.citizenid.service;
 
+import com.middleware.platform.citizenid.domain.CidFingerprintCheck;
+
 import com.middleware.platform.citizenid.config.CidChallengeProperties;
 import com.middleware.platform.citizenid.crypto.EnvelopeEncryptor;
 import com.middleware.platform.citizenid.crypto.PepperedHasher;
@@ -249,12 +251,13 @@ public class ChallengeService {
 
         CidFingerprintService.Capture capture = CidFingerprintService.capture(
                 appKeys.decrypt(req.fingerprint() == null ? null : req.fingerprint().encryptedPayload()));
-        fingerprints.validate(capture, "challenge " + c.getId());
+        UUID checkId = fingerprints.validate(capture, "challenge " + c.getId(), new CidFingerprintChecks.Context(
+                CidFingerprintCheck.CHALLENGE, c.getId(), c.getCitizenId(), c.getTenantId()));
         CidCitizen citizen = citizens.findById(c.getCitizenId()).orElseThrow();
         String number = encryptor.decrypt(citizen.getNationalNumberEnc(), EnrollmentService.NUMBER_CONTEXT);
         // The step's transaction id ties the MOI call log to the provider's transaction.
         CidFingerprintService.Outcome outcome = fingerprints.match(step.getTransactionId(), c.getTenantId(), number,
-                capture, "CID_CHALLENGE");
+                capture, "CID_CHALLENGE", checkId);
         step.setAttempts(step.getAttempts() + 1);
 
         if (outcome.match()) {

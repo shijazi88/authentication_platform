@@ -18,6 +18,7 @@ import {
 } from "@/api/cid";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { CidRelationsPanel, type RelationFetchers } from "@/components/cid/CidRelationsPanel";
+import { CitizenChecks, EnrollmentsTab, FingerprintChecksTab } from "@/components/cid/CidChecks";
 import { Card } from "@/components/ui/Card";
 import { Table, TBody, THead, Th, Td, Tr } from "@/components/ui/Table";
 import { Badge } from "@/components/ui/Badge";
@@ -37,7 +38,7 @@ const PUSH_TONE = {
   PENDING: "amber", SENDING: "amber", SENT: "emerald", FAILED: "rose", SKIPPED: "neutral", EXPIRED: "neutral",
 } as const;
 
-type Tab = "citizens" | "providers" | "review";
+type Tab = "citizens" | "enrollments" | "checks" | "providers" | "review";
 
 /** Yemen ID for the support team: enrolled citizens and enrollments waiting for review. */
 export function YemenIdPage() {
@@ -66,7 +67,7 @@ export function YemenIdPage() {
       </div>
 
       <div className="flex gap-1.5 mb-4">
-        {(["citizens", "providers", "review"] as Tab[]).map((tb) => (
+        {(["citizens", "enrollments", "checks", "providers", "review"] as Tab[]).map((tb) => (
           <button
             key={tb}
             onClick={() => setTab(tb)}
@@ -85,7 +86,17 @@ export function YemenIdPage() {
         ))}
       </div>
 
-      {tab === "citizens" ? <CitizensTab /> : tab === "providers" ? <ProvidersTab /> : <ReviewTab />}
+      {tab === "citizens" ? (
+        <CitizensTab />
+      ) : tab === "enrollments" ? (
+        <EnrollmentsTab />
+      ) : tab === "checks" ? (
+        <FingerprintChecksTab />
+      ) : tab === "providers" ? (
+        <ProvidersTab />
+      ) : (
+        <ReviewTab />
+      )}
     </div>
   );
 }
@@ -323,6 +334,8 @@ export function CitizenDialog({ id, onClose }: { id: string; onClose: () => void
               </TBody>
             </Table>
           </div>
+
+          <CitizenChecks citizenId={id} />
 
           <div>
             <div className="text-sm font-semibold mb-2">{t("cid.notifications")}</div>

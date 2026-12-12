@@ -1,5 +1,9 @@
 package com.middleware.platform.citizenid.service;
 
+import com.middleware.platform.citizenid.repo.CidFingerprintCheckRepository;
+
+import com.middleware.platform.citizenid.domain.CidFingerprintCheck;
+
 import com.middleware.platform.citizenid.crypto.EnvelopeEncryptor;
 import com.middleware.platform.citizenid.domain.*;
 import com.middleware.platform.citizenid.dto.CidRelations;
@@ -37,6 +41,7 @@ public class CidRelationsService {
     private final CidChallengeRepository challenges;
     private final CidChallengeStepRepository steps;
     private final CidCitizenRepository citizens;
+    private final CidFingerprintCheckRepository fingerprintChecks;
     private final TenantRepository tenants;
     private final EnvelopeEncryptor encryptor;
 
@@ -85,27 +90,46 @@ public class CidRelationsService {
                 challenges.countByTenantIdAndStatusIn(providerId, CHALLENGE_OTHER));
     }
 
+    /** Fingerprint checks for support, newest first; every filter is optional. */
+    @Transactional(readOnly = true)
+    public Page<CidRelations.FingerprintCheckRow> fingerprintChecks(String flow, String outcome, UUID citizenId,
+                                                                    UUID flowId, UUID providerId, Pageable page) {
+        Page<CidFingerprintCheck> rows = fingerprintChecks.search(blankToNull(flow), blankToNull(outcome),
+                citizenId, flowId, providerId, page);
+        Lookup l = lookup(rows.getContent(), CidFingerprintCheck::getProviderId, CidFingerprintCheck::getCitizenId);
+        return rows.map(c -> new CidRelations.FingerprintCheckRow(c.getId(), c.getCreatedAt(), c.getFlow(),
+                c.getFlowId(), c.getCitizenId(), l.masked(c.getCitizenId()), c.getProviderId(),
+                l.code(c.getProviderId()), l.name(c.getProviderId()), c.getFingerPosition(), c.isDemo(),
+                c.getImageFormat(), c.getImageWidth(), c.getImageHeight(), c.getImageBytes(), c.getPpi(),
+                c.getWsqRatio(), c.getNfiq2(), c.getQualityStatus(), c.getQualityMessage(), c.getOutcome(),
+                c.getErrorCode(), c.getErrorMessage(), c.getMoiRequestId(), c.getMoiDurationMs()));
+    }
+
+    private static String blankToNull(String s) {
+        return s == null || s.isBlank() ? null : s.trim().toUpperCase(java.util.Locale.ROOT);
+    }
+
     // -------------------------------------------------------------- helpers
 
     private record Lookup(Map<UUID, Tenant> providers, Map<UUID, String> masks) {
         String code(UUID id) {
-            Tenant t = providers.get(id);
+            Tenant t = id == null ? null : providers.get(id);
             return t == null ? null : t.getCode();
         }
 
         String name(UUID id) {
-            Tenant t = providers.get(id);
+            Tenant t = id == null ? null : providers.get(id);
             return t == null ? null : t.getLegalName();
         }
 
         String masked(UUID citizenId) {
-            return masks.getOrDefault(citizenId, "");
+            return citizenId == null ? "" : masks.getOrDefault(citizenId, "");
         }
     }
 
     private <T> Lookup lookup(List<T> rows, Function<T, UUID> provider, Function<T, UUID> citizen) {
-        Set<UUID> providerIds = rows.stream().map(provider).collect(Collectors.toSet());
-        Set<UUID> citizenIds = rows.stream().map(citizen).collect(Collectors.toSet());
+        Set<UUID> providerIds = rows.stream().map(provider).filter(java.util.Objects::nonNull).collect(Collectors.toSet());
+        Set<UUID> citizenIds = rows.stream().map(citizen).filter(java.util.Objects::nonNull).collect(Collectors.toSet());
         Map<UUID, Tenant> providers = tenants.findAllById(providerIds).stream()
                 .collect(Collectors.toMap(Tenant::getId, t -> t));
         Map<UUID, String> masks = new HashMap<>();

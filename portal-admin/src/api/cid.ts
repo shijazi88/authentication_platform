@@ -214,3 +214,77 @@ export async function myCidChallenges(page = 0, size = 25): Promise<Page<CidChal
   const { data } = await tenantApi.get<Page<CidChallengeRow>>(`/portal-api/cid/challenges?page=${page}&size=${size}`);
   return data;
 }
+
+// ---- support trail: enrollments and fingerprint checks (V35)
+
+export const ENROLLMENT_STATUSES = ["STARTED", "DOCUMENT_OK", "BIOMETRIC_OK", "COMPLETED", "REVIEW", "FAILED"] as const;
+export type EnrollmentStatus = (typeof ENROLLMENT_STATUSES)[number];
+
+/** Every enrollment (or one status), newest first. */
+export async function listEnrollments(params: { status?: EnrollmentStatus; page?: number; size?: number }):
+    Promise<Page<EnrollmentSummary>> {
+  const { data } = await api.get<Page<EnrollmentSummary>>("/admin/cid/enrollments", {
+    params: { status: params.status || undefined, page: params.page ?? 0, size: params.size ?? 25 },
+  });
+  return data;
+}
+
+export const CHECK_FLOWS = ["ENROLLMENT", "DEVICE_CHANGE", "CONSENT", "CHALLENGE"] as const;
+export type CheckFlow = (typeof CHECK_FLOWS)[number];
+export const CHECK_OUTCOMES = [
+  "MATCH", "NO_MATCH", "NOT_FOUND", "MOI_ERROR", "QUALITY_REJECTED", "REAL_OFF", "DEMO_MATCH", "DEMO_NO_MATCH", "PENDING",
+] as const;
+export type CheckOutcome = (typeof CHECK_OUTCOMES)[number];
+
+/** One fingerprint the app sent: quality figures and MOI's answer. The image is never stored. */
+export type FingerprintCheck = {
+  id: string;
+  createdAt: string;
+  flow: CheckFlow;
+  flowId: string | null;
+  citizenId: string | null;
+  maskedNationalNumber: string;
+  providerId: string | null;
+  providerCode: string | null;
+  providerName: string | null;
+  fingerPosition: number | null;
+  demo: boolean;
+  imageFormat: string | null;
+  imageWidth: number | null;
+  imageHeight: number | null;
+  imageBytes: number | null;
+  ppi: number | null;
+  wsqRatio: number | null;
+  nfiq2: number | null;
+  qualityStatus: string | null;
+  qualityMessage: string | null;
+  outcome: CheckOutcome | string;
+  errorCode: number | null;
+  errorMessage: string | null;
+  /** The MOI call log's transaction id (raw request/response). */
+  moiRequestId: string | null;
+  moiDurationMs: number | null;
+};
+
+export async function listFingerprintChecks(params: {
+  flow?: CheckFlow;
+  outcome?: CheckOutcome;
+  citizenId?: string;
+  flowId?: string;
+  providerId?: string;
+  page?: number;
+  size?: number;
+}): Promise<Page<FingerprintCheck>> {
+  const { data } = await api.get<Page<FingerprintCheck>>("/admin/cid/fingerprint-checks", {
+    params: {
+      flow: params.flow || undefined,
+      outcome: params.outcome || undefined,
+      citizenId: params.citizenId || undefined,
+      flowId: params.flowId || undefined,
+      providerId: params.providerId || undefined,
+      page: params.page ?? 0,
+      size: params.size ?? 25,
+    },
+  });
+  return data;
+}

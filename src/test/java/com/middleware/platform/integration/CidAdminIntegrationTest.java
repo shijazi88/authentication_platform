@@ -73,7 +73,7 @@ class CidAdminIntegrationTest {
                 .build());
 
         assertThat(admin.counts().reviewQueue()).isGreaterThanOrEqualTo(1);
-        assertThat(admin.enrollments(null, PageRequest.of(0, 100)).getContent())
+        assertThat(admin.enrollments(EnrollmentStatus.REVIEW, PageRequest.of(0, 100)).getContent())
                 .anySatisfy(e -> {
                     assertThat(e.id()).isEqualTo(review.getId());
                     assertThat(e.failureReason()).isEqualTo("FINGERPRINT_ATTEMPTS");

@@ -135,7 +135,8 @@ public class CidAdminService {
 
     @Transactional(readOnly = true)
     public Page<AdminEnrollmentSummary> enrollments(EnrollmentStatus status, Pageable page) {
-        return enrollments.findByStatus(status == null ? EnrollmentStatus.REVIEW : status, page)
+        // No status: every enrollment, newest first (the Enrollments tab); REVIEW is the support queue.
+        return (status == null ? enrollments.findAll(page) : enrollments.findByStatus(status, page))
                 .map(e -> enrollment(e, citizens.findById(e.getCitizenId()).map(this::mask).orElse("")));
     }
 

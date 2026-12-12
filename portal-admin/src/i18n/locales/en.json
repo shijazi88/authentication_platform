@@ -1105,7 +1105,9 @@
     "tabs": {
       "citizens": "Citizens",
       "review": "Review queue",
-      "providers": "Service providers"
+      "providers": "Service providers",
+      "enrollments": "Enrollments",
+      "checks": "Fingerprint checks"
     },
     "all": "All",
     "status": {
@@ -1199,7 +1201,56 @@
       "SKIPPED": "Not sent",
       "EXPIRED": "Expired"
     },
-    "attemptsCount": "Attempts: {{count}}"
+    "attemptsCount": "Attempts: {{count}}",
+    "enrollmentsTab": {
+      "intro": "Every enrollment and move to a new phone, newest first. Open one to see each fingerprint it sent: quality score and MOI's answer.",
+      "empty": "No enrollments yet."
+    },
+    "checks": {
+      "title": "Fingerprint checks",
+      "intro": "Every fingerprint the app sent — enrollment, consent or confirmation — with its NFIQ 2 quality score and MOI's answer. Open one for the raw MOI request and response. Images are never stored.",
+      "empty": "No fingerprint checks yet.",
+      "noneForEnrollment": "No fingerprint checks recorded for this enrollment. Checks are kept from 12 Dec 2026 onwards.",
+      "time": "Time",
+      "flow": "Flow",
+      "provider": "Service provider",
+      "finger": "Finger",
+      "outcome": "Outcome",
+      "detail": "Detail",
+      "demo": "Demo",
+      "image": "Image",
+      "moiTime": "MOI time",
+      "errorCode": "Error code",
+      "completed": "Completed",
+      "flowIdGeneric": "Request id",
+      "flowId": {
+        "ENROLLMENT": "Enrollment id",
+        "DEVICE_CHANGE": "Enrollment id",
+        "CONSENT": "Consent id",
+        "CHALLENGE": "Confirmation id"
+      },
+      "moiRequestId": "MOI request id",
+      "moiCalls": "MOI calls",
+      "noMoiCall": "MOI was not called for this fingerprint (refused before MOI, or a demo fingerprint).",
+      "moiRestricted": "Only Super Admin and Operation can see the raw MOI calls.",
+      "flows": {
+        "ENROLLMENT": "Enrollment",
+        "DEVICE_CHANGE": "New phone",
+        "CONSENT": "Consent",
+        "CHALLENGE": "Confirmation"
+      },
+      "outcomes": {
+        "MATCH": "Match",
+        "NO_MATCH": "No match",
+        "NOT_FOUND": "Number not found",
+        "MOI_ERROR": "MOI error",
+        "QUALITY_REJECTED": "Quality rejected",
+        "REAL_OFF": "Real fingerprints off",
+        "DEMO_MATCH": "Demo match",
+        "DEMO_NO_MATCH": "Demo no match",
+        "PENDING": "Waiting for MOI"
+      }
+    }
   },
   "tenantWebhooks": {
     "title": "Webhooks",

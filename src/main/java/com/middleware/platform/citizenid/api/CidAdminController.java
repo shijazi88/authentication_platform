@@ -99,7 +99,20 @@ public class CidAdminController {
         return relations.challenges(providerId, citizenId, status, PageRequest.of(page, Math.min(size, 100)));
     }
 
-    @GetMapping("/providers/{providerId}/counts")
+    /** Fingerprint checks (quality + MOI answer) for support; see V35. */
+    @GetMapping("/fingerprint-checks")
+    public Page<CidRelations.FingerprintCheckRow> fingerprintChecks(@RequestParam(required = false) String flow,
+                                                                    @RequestParam(required = false) String outcome,
+                                                                    @RequestParam(required = false) UUID citizenId,
+                                                                    @RequestParam(required = false) UUID flowId,
+                                                                    @RequestParam(required = false) UUID providerId,
+                                                                    @RequestParam(defaultValue = "0") int page,
+                                                                    @RequestParam(defaultValue = "25") int size) {
+        return relations.fingerprintChecks(flow, outcome, citizenId, flowId, providerId,
+                PageRequest.of(page, Math.min(size, 100)));
+    }
+
+        @GetMapping("/providers/{providerId}/counts")
     public CidRelations.ProviderCounts providerCounts(@PathVariable UUID providerId) {
         return relations.counts(providerId);
     }

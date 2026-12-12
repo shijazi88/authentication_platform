@@ -5,6 +5,7 @@ import com.middleware.platform.citizenid.crypto.PepperedHasher;
 import com.middleware.platform.citizenid.crypto.Totp;
 import com.middleware.platform.citizenid.domain.CidCitizen;
 import com.middleware.platform.citizenid.domain.CidEnrollment;
+import com.middleware.platform.citizenid.domain.EnrollmentStatus;
 import com.middleware.platform.citizenid.domain.CitizenStatus;
 import com.middleware.platform.citizenid.domain.EnrollmentKind;
 import com.middleware.platform.citizenid.repo.CidCitizenRepository;
@@ -223,7 +224,7 @@ class CidDeviceChangeIntegrationTest {
         step(id, token, "biometrics", app.forApp(Map.of("fingerPosition", 2, "image", CidTestClient.MATCHING_PRINT)))
                 .then().statusCode(409);
         start(number).then().statusCode(423).body("errorCode", equalTo(1502));
-        assertThat(admin.enrollments(null, PageRequest.of(0, 100)).getContent())
+        assertThat(admin.enrollments(EnrollmentStatus.REVIEW, PageRequest.of(0, 100)).getContent())
                 .noneMatch(e -> e.id().toString().equals(id));
 
         admin.setStatus(citizenId, CitizenStatus.REVOKED);

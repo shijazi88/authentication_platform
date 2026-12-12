@@ -66,7 +66,7 @@ class DemoFingerprintsTest {
     @DisplayName("the refusal comes before image checks and before MOI (nothing else is touched)")
     void refusedBeforeAnythingElse() {
         // No validator, catalog or connector behind it: reaching any of them would throw NPE instead.
-        var service = new CidFingerprintService(null, null, null, null, new DemoFingerprints(true, "off", false));
+        var service = new CidFingerprintService(null, null, null, null, new DemoFingerprints(true, "off", false), null);
         assertThatThrownBy(() -> service.validate(REAL, "test"))
                 .isInstanceOfSatisfying(ApplicationException.class,
                         e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.REAL_FINGERPRINTS_OFF));

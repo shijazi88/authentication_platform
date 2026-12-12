@@ -51,4 +51,13 @@ public final class CidRelations {
                                  long confirmationsOther) {}
 
     private CidRelations() {}
+
+    /** One fingerprint check (V35) for support: quality figures and MOI's answer; never the image. */
+    public record FingerprintCheckRow(UUID id, Instant createdAt, String flow, UUID flowId, UUID citizenId,
+                                      String maskedNationalNumber, UUID providerId, String providerCode,
+                                      String providerName, Integer fingerPosition, boolean demo, String imageFormat,
+                                      Integer imageWidth, Integer imageHeight, Integer imageBytes, Integer ppi,
+                                      Double wsqRatio, Integer nfiq2, String qualityStatus, String qualityMessage,
+                                      String outcome, Integer errorCode, String errorMessage, UUID moiRequestId,
+                                      Long moiDurationMs) {}
 }
