@@ -12,6 +12,7 @@ import com.middleware.platform.connector.spi.ConnectorResponse;
 import com.middleware.platform.connector.spi.VerdictNormalizer;
 import com.middleware.platform.gateway.imagecheck.FingerprintImageValidator;
 import com.middleware.platform.gateway.imagecheck.ImageRejectedException;
+import com.middleware.platform.gateway.imagecheck.ImageInfo;
 import com.middleware.platform.gateway.imagecheck.ImageValidationResult;
 import io.github.resilience4j.circuitbreaker.CallNotPermittedException;
 import lombok.RequiredArgsConstructor;
@@ -63,11 +64,24 @@ public class CidFingerprintService {
         demo.refuseIfReal(capture);
         if (demo.applies(capture)) return;   // test servers only
         ImageValidationResult check = imageValidator.validate(capture.image(), props.minNfiq2());
+        // Quality figures for every capture (never the image), so the CID NFIQ 2 minimum can be
+        // calibrated on real phone-camera captures.
         if (check.rejected()) {
-            log.info("CID {}: fingerprint rejected before MOI ({})", context, check.message());
+            log.info("CID {}: fingerprint rejected before MOI (NFIQ 2 {}, finger {}, {}): {}", context,
+                    check.nfiq2Score(), capture.fingerPosition(), describe(check.info()), check.message());
             throw new ImageRejectedException(ImageRejectedException.codeFor(check.reason()),
                     imageValidator.currentSettings().bankMessage(check.reason()), null);
         }
+        log.info("CID {}: fingerprint accepted ({}, NFIQ 2 {}, finger {}, {}){}", context, check.status(),
+                check.nfiq2Score(), capture.fingerPosition(), describe(check.info()),
+                check.message() == null ? "" : ": " + check.message());
+    }
+
+    private static String describe(ImageInfo info) {
+        if (info == null) return "image not inspected";
+        String ratio = info.compressionRatio() == null ? "" : String.format(java.util.Locale.ROOT, " %.1f:1", info.compressionRatio());
+        return info.format() + " " + info.width() + "x" + info.height()
+                + (info.ppi() == null ? "" : " " + info.ppi() + " ppi") + ratio + " " + info.bytes() + " bytes";
     }
 
     /**
