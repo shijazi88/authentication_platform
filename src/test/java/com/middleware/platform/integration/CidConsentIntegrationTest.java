@@ -200,6 +200,14 @@ class CidConsentIntegrationTest {
                 .post("/api/v1/cid/otp/verify").then().statusCode(422).body("errorCode", equalTo(1505));   // replay
 
         assertThat(walletService.balance(tenantId)).isEqualTo(PRELOAD - CONSENT_PRICE - OTP_PRICE);
+
+        // The customer removes the provider's codes in the app: codes stop working; removing twice is fine.
+        String bindingId = (String) claim.get("bindingId");
+        CidTestClient.signed(device, "POST", "/app/v1/otp-bindings/" + bindingId + "/revoke", "").then().statusCode(204);
+        CidTestClient.signed(device, "POST", "/app/v1/otp-bindings/" + bindingId + "/revoke", "").then().statusCode(204);
+        String next = Totp.code(secret, Totp.step(Instant.now()) + 1, 6);
+        provider().contentType(ContentType.JSON).body(forProvider(Map.of("nationalNumber", number, "code", next)))
+                .post("/api/v1/cid/otp/verify").then().statusCode(409).body("errorCode", equalTo(1504));
     }
 
     @Test

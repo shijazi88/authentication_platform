@@ -209,6 +209,22 @@ public class OtpBindingService {
         return new OtpVerifyResponse("VALID", binding.getId(), binding.getStatus().name(), transactionId);
     }
 
+    /**
+     * The customer removed this provider's codes from the Yemen ID app. The authenticator stops
+     * working and the provider is told (webhook); a new consent and QR add it again. Idempotent.
+     */
+    @Transactional
+    public void revokeByCitizen(CidPrincipal principal, UUID bindingId) {
+        CidOtpBinding binding = bindings.findById(bindingId)
+                .filter(b -> b.getCitizenId().equals(principal.citizenId()))
+                .orElseThrow(() -> new ApplicationException(ErrorCode.NOT_FOUND, "Authenticator not found"));
+        if (binding.getStatus() == BindingStatus.REVOKED) return;
+        binding.setStatus(BindingStatus.REVOKED);
+        binding.setBindingTokenEnc(null);
+        binding.setUpdatedAt(Instant.now());
+        webhooks.publish(binding.getTenantId(), WebhookEvents.OTP_BINDING_REVOKED, event(binding, "REMOVED_BY_CUSTOMER"));
+    }
+
     @Transactional
     public void revoke(UUID tenantId, UUID bindingId) {
         CidOtpBinding binding = bindings.findByIdAndTenantId(bindingId, tenantId)

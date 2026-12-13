@@ -7,6 +7,7 @@ import com.middleware.platform.citizenid.service.ConsentService;
 import com.middleware.platform.citizenid.service.OtpBindingService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpStatus;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
@@ -43,5 +44,12 @@ public class AppConsentController {
     public ClaimBindingResponse claim(@AuthenticationPrincipal CidPrincipal principal,
                                       @Valid @RequestBody ClaimBindingRequest body) {
         return bindings.claim(principal, body.token());
+    }
+
+    /** The customer removes a provider's codes from the app. */
+    @PostMapping("/otp-bindings/{id}/revoke")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void revoke(@AuthenticationPrincipal CidPrincipal principal, @PathVariable UUID id) {
+        bindings.revokeByCitizen(principal, id);
     }
 }
