@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, Eye, EyeOff, Pencil, Infinity as InfinityIcon, Users, Building2 } from "lucide-react";
+import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
+import { ArrowLeft, Eye, EyeOff, Pencil, Plus, Infinity as InfinityIcon, Users, Building2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
 import {
@@ -28,6 +28,7 @@ import { Label } from "@/components/ui/Label";
 import { formatMoneyMinor, formatNumber } from "@/lib/format";
 import { useAuth } from "@/lib/auth";
 import { canWrite } from "@/lib/access";
+import { AddPlanOperationDialog, type CatalogOperation } from "@/components/AddPlanOperationDialog";
 import type { PlanEntitlement } from "@/types/api";
 
 export function PlanDetailPage() {
@@ -91,25 +92,39 @@ export function PlanDetailPage() {
     enabled: !!id,
   });
 
+  const [adding, setAdding] = useState(false);
   const servicesQ = useQuery({ queryKey: ["services"], queryFn: listServices });
 
-  const firstServiceId = servicesQ.data?.[0]?.id;
-  const operationsQ = useQuery({
-    queryKey: ["operations", firstServiceId],
-    queryFn: () => listOperations(firstServiceId!),
-    enabled: !!firstServiceId,
+  // Every catalog operation (all services), to name entitlements and offer new ones.
+  const operationQs = useQueries({
+    queries: (servicesQ.data ?? []).map((svc) => ({
+      queryKey: ["operations", svc.id],
+      queryFn: () => listOperations(svc.id),
+    })),
   });
-  const fieldsQ = useQuery({
-    queryKey: ["fields", operationsQ.data?.[0]?.id],
-    queryFn: () => listFields(operationsQ.data![0].id),
-    enabled: !!operationsQ.data?.[0]?.id,
+  const allOperations: CatalogOperation[] = (servicesQ.data ?? []).flatMap((svc, i) =>
+    (operationQs[i]?.data ?? []).map((o) => ({ ...o, service: svc })),
+  );
+  const operationById = new Map(allOperations.map((o) => [o.id, o]));
+
+  // Response fields of every operation in this plan.
+  const entitledOps = (entitlementsQ.data ?? []).map((e) => e.operationId);
+  const fieldQs = useQueries({
+    queries: entitledOps.map((opId) => ({
+      queryKey: ["fields", opId],
+      queryFn: () => listFields(opId),
+    })),
   });
+  const fieldsByOperation = entitledOps
+    .map((opId, i) => ({ opId, fields: fieldQs[i]?.data ?? [] }))
+    .filter((g) => g.fields.length > 0);
+  const fieldsLoading = fieldQs.some((q) => q.isLoading);
 
   if (planQ.isLoading) return <PageLoader />;
   if (!planQ.data) return null;
 
   const plan = planQ.data;
-  const visiblePathSet = new Set(fieldEntsQ.data?.map((f) => f.fieldPath) ?? []);
+  const visibleFieldIds = new Set(fieldEntsQ.data?.map((f) => f.fieldId) ?? []);
   const subscribers = subscribersQ.data ?? [];
   const activeCount = subscribers.filter((s) => s.status === "ACTIVE").length;
 
@@ -209,13 +224,18 @@ export function PlanDetailPage() {
         <Card>
           <CardHeader>
             <CardTitle>{t("plans.detail.operationEntitlements")}</CardTitle>
+            {writable && (
+              <Button size="sm" leftIcon={<Plus className="h-3.5 w-3.5" />} onClick={() => setAdding(true)}>
+                {t("plans.addOperation.button")}
+              </Button>
+            )}
           </CardHeader>
           <CardBody className="space-y-3">
             {entitlementsQ.isLoading ? (
               <PageLoader />
             ) : entitlementsQ.data?.length ? (
               entitlementsQ.data.map((e) => {
-                const op = operationsQ.data?.find((o) => o.id === e.operationId);
+                const op = operationById.get(e.operationId);
                 const unlimited = (
                   <span className="inline-flex items-center gap-1 text-text-muted">
                     <InfinityIcon className="h-3 w-3" />
@@ -228,8 +248,15 @@ export function PlanDetailPage() {
                     className="p-3 rounded-lg bg-bg-elevated/40 border border-border/10"
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <div className="font-mono text-sm text-text">
-                        {op ? `${op.code}` : e.operationId.slice(0, 8)}
+                      <div className="min-w-0">
+                        <div className="text-sm text-text truncate">
+                          {op ? `${op.service.name} · ${op.name}` : e.operationId.slice(0, 8)}
+                        </div>
+                        {op && (
+                          <div className="font-mono text-[11px] text-text-muted">
+                            {op.service.code} / {op.code}
+                          </div>
+                        )}
                       </div>
                       <div className="flex items-center gap-2">
                         {e.unitPriceOverrideMinor != null && (
@@ -297,12 +324,17 @@ export function PlanDetailPage() {
             </Badge>
           </CardHeader>
           <CardBody>
-            {fieldsQ.isLoading ? (
+            {fieldsLoading ? (
               <PageLoader />
-            ) : fieldsQ.data?.length ? (
-              <div className="space-y-1">
-                {fieldsQ.data.map((f) => {
-                  const visible = visiblePathSet.has(f.path);
+            ) : fieldsByOperation.length ? (
+              <div className="space-y-4">
+               {fieldsByOperation.map(({ opId, fields }) => (
+                <div key={opId} className="space-y-1">
+                <div className="text-[11px] font-medium uppercase tracking-wide text-text-muted">
+                  {operationById.get(opId) ? `${operationById.get(opId)!.service.name} · ${operationById.get(opId)!.name}` : opId.slice(0, 8)}
+                </div>
+                {fields.map((f) => {
+                  const visible = visibleFieldIds.has(f.id);
                   return (
                     <div
                       key={f.id}
@@ -328,6 +360,8 @@ export function PlanDetailPage() {
                     </div>
                   );
                 })}
+                </div>
+               ))}
               </div>
             ) : (
               <div className="text-xs text-text-muted py-6 text-center">
@@ -337,6 +371,14 @@ export function PlanDetailPage() {
           </CardBody>
         </Card>
       </div>
+
+      <AddPlanOperationDialog
+        planId={id}
+        open={adding}
+        onClose={() => setAdding(false)}
+        operations={allOperations}
+        existingOperationIds={new Set(entitledOps)}
+      />
 
       <Dialog
         open={editing !== null}

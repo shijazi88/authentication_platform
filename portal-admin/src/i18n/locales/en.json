@@ -198,6 +198,25 @@
       "activeBadge": "{{value}} active",
       "totalBadge": "{{value}} total",
       "noSubscribers": "No clients are subscribed to this plan yet."
+    },
+    "addOperation": {
+      "button": "Add operation",
+      "title": "Add an operation to this plan",
+      "description": "Subscribers to this plan can use the operation, at this plan's price.",
+      "operation": "Operation",
+      "choose": "Choose an operation",
+      "catalogPrice": "catalog price {{price}}",
+      "allAdded": "Every active operation in the catalog is already in this plan.",
+      "price": "Price for this plan ({{currency}})",
+      "priceHint": "Empty = the catalog price.",
+      "rateHint": "Per API key, per minute. Empty = unlimited.",
+      "quotaHint": "Per client, per month. Empty = unlimited.",
+      "fields": "Data the client receives",
+      "fieldsHint": "Ticked fields are returned to subscribers; unticked ones are removed from the answer.",
+      "noFields": "This operation has no data fields of its own. Customer data it returns (for example Yemen ID consent) follows the fields ticked for Identity Verification in this plan.",
+      "submit": "Add operation",
+      "added": "{{operation}} added to the plan",
+      "error": "Could not add the operation"
     }
   },
   "subscriptions": {
