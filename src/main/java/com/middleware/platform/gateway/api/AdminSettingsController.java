@@ -1,5 +1,7 @@
 package com.middleware.platform.gateway.api;
 
+import com.middleware.platform.citizenid.config.CidEnrollmentLimits;
+import com.middleware.platform.citizenid.service.CidEnrollmentLimitsService;
 import com.middleware.platform.common.error.ApplicationException;
 import com.middleware.platform.common.error.ErrorCode;
 import com.middleware.platform.common.settings.PlatformSetting;
@@ -36,8 +38,13 @@ public class AdminSettingsController {
     private final PlatformSettingsService settings;
     private final ResilienceSettingsService resilience;
     private final Nfiq2Client nfiq2Client;
+    private final CidEnrollmentLimitsService cidLimits;
 
     public record SettingEnvelope<T>(T value, String updatedBy, Instant updatedAt) {}
+
+    /** The limits in force plus the server configuration they replace (shown as "default"). */
+    public record CidLimitsEnvelope(CidEnrollmentLimits value, CidEnrollmentLimits defaults,
+                                    String updatedBy, Instant updatedAt) {}
 
     @GetMapping("/image-validation")
     public SettingEnvelope<ImageValidationSettings> getImageValidation() {
@@ -110,5 +117,23 @@ public class AdminSettingsController {
     @PostMapping("/resilience/reset")
     public List<ResilienceSettingsService.BreakerStatus> resilienceReset(@RequestParam(required = false) String connector) {
         return resilience.reset(connector);
+    }
+
+    // ── Yemen ID enrollment limits ───────────────────────────────────────────
+
+    @GetMapping("/cid-enrollment-limits")
+    public CidLimitsEnvelope getCidEnrollmentLimits() {
+        return cidLimitsEnvelope(cidLimits.current());
+    }
+
+    @PutMapping("/cid-enrollment-limits")
+    public CidLimitsEnvelope putCidEnrollmentLimits(@Valid @RequestBody CidEnrollmentLimits req, Authentication auth) {
+        return cidLimitsEnvelope(cidLimits.save(req, auth.getName()));
+    }
+
+    private CidLimitsEnvelope cidLimitsEnvelope(CidEnrollmentLimits value) {
+        PlatformSetting meta = settings.meta(CidEnrollmentLimits.KEY);
+        return new CidLimitsEnvelope(value, cidLimits.configured(), meta == null ? null : meta.getUpdatedBy(),
+                meta == null ? null : meta.getUpdatedAt());
     }
 }

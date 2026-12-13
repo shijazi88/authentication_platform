@@ -90,6 +90,7 @@ class CidEnrollmentIntegrationTest {
     @Autowired PepperedHasher hasher;
     @Autowired CidFingerprintCheckRepository checks;
     @Autowired CidRelationsService relations;
+    @Autowired com.middleware.platform.citizenid.service.CidEnrollmentLimitsService limits;
 
     RSAKey appKey;
 
@@ -196,6 +197,17 @@ class CidEnrollmentIntegrationTest {
         post(id, token, "biometrics", encrypted(Map.of("fingerPosition", 1, "image", MATCHING_PRINT)))
                 .then().statusCode(409);   // under review now
         start(number).then().statusCode(429).body("errorCode", org.hamcrest.Matchers.equalTo(1509));
+
+        // An admin raises the limit (Settings → Yemen ID): the same number may start again at once.
+        var configured = limits.configured();
+        try {
+            limits.save(new com.middleware.platform.citizenid.config.CidEnrollmentLimits(
+                    5, configured.maxStartsPerNumberPerDay(), configured.maxStartsPerIpPerHour(),
+                    configured.maxDocumentAttempts()), "test");
+            start(number).then().statusCode(201);
+        } finally {
+            limits.save(configured, "test");
+        }
     }
 
     @Test

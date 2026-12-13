@@ -869,7 +869,8 @@
       "exceptions": "Exception lookup",
       "image": "Fingerprint image",
       "resilience": "Service protection",
-      "devices": "Capture devices"
+      "devices": "Capture devices",
+      "yemenId": "Yemen ID"
     },
     "resilience": {
       "statusTitle": "Live connector state",
@@ -991,6 +992,35 @@
       "save": "Save policy",
       "saved": "Device policy updated",
       "error": "Could not update the device policy"
+    },
+    "cidLimits": {
+      "title": "Yemen ID enrollment limits",
+      "intro": "How many times a person can try to enroll in the Yemen ID app. They stop someone trying another person's number over and over. Changes apply within seconds, no redeploy.",
+      "fields": {
+        "maxFingerprintAttemptsPerDay": {
+          "label": "Fingerprint tries per number (24 h)",
+          "hint": "Fingerprints sent for matching for one national number in any 24 hours. Tries the registry couldn't answer are not counted."
+        },
+        "maxStartsPerNumberPerDay": {
+          "label": "Enrollments started per number (per day)",
+          "hint": "New enrollments for one national number in a day, counted from the first one. Refused starts count too."
+        },
+        "maxStartsPerIpPerHour": {
+          "label": "Enrollments started per network (per hour)",
+          "hint": "New enrollments from one internet address in an hour. Raise it for a branch or event where many people share one network."
+        },
+        "maxDocumentAttempts": {
+          "label": "ID card scans per enrollment",
+          "hint": "Card scans allowed within one enrollment before it has to be started again."
+        }
+      },
+      "default": "Server default: {{value}}",
+      "useDefaults": "Use server defaults",
+      "save": "Save limits",
+      "saved": "Enrollment limits saved",
+      "error": "Could not save the limits",
+      "note": "The per-day and per-hour counters for enrollments started are kept in memory: they also clear when the backend restarts.",
+      "updatedBy": "Last changed by {{who}} · {{when}}"
     }
   },
   "tenantQuality": {

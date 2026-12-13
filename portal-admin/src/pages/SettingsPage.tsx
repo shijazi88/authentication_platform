@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
-import { ShieldAlert, Fingerprint, Zap, ScanLine, ChevronLeft, ChevronRight, X } from "lucide-react";
+import { ShieldAlert, Fingerprint, Zap, ScanLine, Smartphone, ChevronLeft, ChevronRight, X } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { listTransactions } from "@/api/transactions";
 import { listTenants } from "@/api/tenants";
@@ -19,6 +19,7 @@ import { PinGate } from "@/components/PinGate";
 import { ImageValidationSettingsCard } from "@/components/ImageValidationSettingsCard";
 import { ResilienceSettingsCard } from "@/components/ResilienceSettingsCard";
 import { DevicePolicySettingsCard } from "@/components/DevicePolicySettingsCard";
+import { CidEnrollmentLimitsCard } from "@/components/CidEnrollmentLimitsCard";
 import { cn } from "@/lib/cn";
 import { formatDate, shortId } from "@/lib/format";
 
@@ -33,6 +34,7 @@ export function SettingsPage() {
     { key: "image", label: t("settings.tabs.image"), icon: Fingerprint },
     { key: "devices", label: t("settings.tabs.devices"), icon: ScanLine },
     { key: "resilience", label: t("settings.tabs.resilience"), icon: Zap },
+    { key: "yemenId", label: t("settings.tabs.yemenId"), icon: Smartphone },
   ];
 
   return (
@@ -70,6 +72,8 @@ export function SettingsPage() {
       {tab === "devices" && <DevicePolicySettingsCard />}
 
       {tab === "resilience" && <ResilienceSettingsCard />}
+
+      {tab === "yemenId" && <CidEnrollmentLimitsCard />}
     </div>
   );
 }

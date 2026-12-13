@@ -69,3 +69,25 @@ export async function updateDevicePolicy(value: DevicePolicySettings): Promise<S
   const { data } = await api.put<SettingEnvelope<DevicePolicySettings>>("/admin/settings/device-policy", value);
   return data;
 }
+
+// ── Yemen ID enrollment limits ──────────────────────────────────────────────
+
+export type CidEnrollmentLimits = {
+  maxFingerprintAttemptsPerDay: number;
+  maxStartsPerNumberPerDay: number;
+  maxStartsPerIpPerHour: number;
+  maxDocumentAttempts: number;
+};
+
+/** The limits in force, plus the server configuration that applies when nothing is saved. */
+export type CidLimitsEnvelope = SettingEnvelope<CidEnrollmentLimits> & { defaults: CidEnrollmentLimits };
+
+export async function getCidEnrollmentLimits(): Promise<CidLimitsEnvelope> {
+  const { data } = await api.get<CidLimitsEnvelope>("/admin/settings/cid-enrollment-limits");
+  return data;
+}
+
+export async function updateCidEnrollmentLimits(value: CidEnrollmentLimits): Promise<CidLimitsEnvelope> {
+  const { data } = await api.put<CidLimitsEnvelope>("/admin/settings/cid-enrollment-limits", value);
+  return data;
+}

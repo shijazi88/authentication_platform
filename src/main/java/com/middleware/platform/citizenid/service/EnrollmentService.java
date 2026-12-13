@@ -68,6 +68,7 @@ public class EnrollmentService {
     private final AppAttestationVerifier attestation;
     private final CidRateLimiter rateLimiter;
     private final CidEnrollmentProperties props;
+    private final CidEnrollmentLimitsService limits;
     private final CidFingerprintService fingerprints;
     private final DeviceChangeService deviceChange;
     private final SecureRandom random = new SecureRandom();
@@ -77,12 +78,12 @@ public class EnrollmentService {
     @Transactional
     public EnrollmentStartResponse start(EncryptedBody body, String attestationToken, String clientIp) {
         attestation.verifyAppToken(attestationToken);
-        rateLimiter.checkHourly("ip:" + clientIp, props.maxStartsPerIpPerHourOrDefault());
+        rateLimiter.checkHourly("ip:" + clientIp, limits.current().maxStartsPerIpPerHour());
 
         Map<String, Object> pii = appKeys.decrypt(body == null ? null : body.encryptedPayload());
         String number = NationalNumbers.canonical(str(pii.get("nationalNumber")));
         String hash = hasher.hash(number);
-        rateLimiter.checkDaily("nn:" + hash, props.maxStartsPerNumberPerDayOrDefault());
+        rateLimiter.checkDaily("nn:" + hash, limits.current().maxStartsPerNumberPerDay());
 
         Instant now = Instant.now();
         CidCitizen citizen = citizens.findByNationalNumberHash(hash).orElseGet(() -> citizens.save(CidCitizen.builder()
@@ -97,7 +98,7 @@ public class EnrollmentService {
         // An active Yemen ID moves to this phone; a pending or revoked one enrolls (again).
         EnrollmentKind kind = citizen.getStatus() == CitizenStatus.ACTIVE
                 ? EnrollmentKind.DEVICE_CHANGE : EnrollmentKind.ENROLLMENT;
-        if (fingerprintAttemptsToday(citizen.getId()) >= props.maxFingerprintAttemptsPerDayOrDefault()) {
+        if (fingerprintAttemptsToday(citizen.getId()) >= limits.current().maxFingerprintAttemptsPerDay()) {
             throw new ApplicationException(ErrorCode.ENROLLMENT_ATTEMPTS_EXCEEDED,
                     ErrorCode.ENROLLMENT_ATTEMPTS_EXCEEDED.defaultMessage());
         }
@@ -185,7 +186,7 @@ public class EnrollmentService {
                 e.setFailureReason(reviews.get(0));
             }
             case FAIL -> {
-                if (e.getDocumentAttempts() >= props.maxDocumentAttemptsOrDefault()) {
+                if (e.getDocumentAttempts() >= limits.current().maxDocumentAttempts()) {
                     e.setStatus(EnrollmentStatus.FAILED);
                     e.setFailureReason("DOCUMENT_ATTEMPTS");
                 }
@@ -197,7 +198,7 @@ public class EnrollmentService {
 
         List<String> reasons = new ArrayList<>(failures);
         reasons.addAll(reviews);
-        int left = Math.max(0, props.maxDocumentAttemptsOrDefault() - e.getDocumentAttempts());
+        int left = Math.max(0, limits.current().maxDocumentAttempts() - e.getDocumentAttempts());
         return new DocumentCheckResponse(result.name(), reasons, e.getStatus().name(), left);
     }
 
@@ -213,7 +214,7 @@ public class EnrollmentService {
         CidFingerprintService.Capture capture = CidFingerprintService.capture(
                 appKeys.decrypt(body == null ? null : body.encryptedPayload()));
 
-        int max = props.maxFingerprintAttemptsPerDayOrDefault();
+        int max = limits.current().maxFingerprintAttemptsPerDay();
         long used = fingerprintAttemptsToday(e.getCitizenId());
         if (used >= max) {
             throw new ApplicationException(ErrorCode.ENROLLMENT_ATTEMPTS_EXCEEDED,
