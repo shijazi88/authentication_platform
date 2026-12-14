@@ -22,7 +22,8 @@ export type CitizenSummary = {
 
 export type EnrollmentSummary = {
   id: string;
-  citizenId: string;
+  /** Null once the citizen was removed because the enrollment was never finished. */
+  citizenId: string | null;
   maskedNationalNumber: string;
   /** ENROLLMENT, or DEVICE_CHANGE when an active Yemen ID moves to a new phone. */
   kind: "ENROLLMENT" | "DEVICE_CHANGE";

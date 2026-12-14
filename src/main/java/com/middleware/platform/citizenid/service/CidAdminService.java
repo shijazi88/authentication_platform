@@ -137,7 +137,7 @@ public class CidAdminService {
     public Page<AdminEnrollmentSummary> enrollments(EnrollmentStatus status, Pageable page) {
         // No status: every enrollment, newest first (the Enrollments tab); REVIEW is the support queue.
         return (status == null ? enrollments.findAll(page) : enrollments.findByStatus(status, page))
-                .map(e -> enrollment(e, citizens.findById(e.getCitizenId()).map(this::mask).orElse("")));
+                .map(e -> enrollment(e, maskFor(e)));
     }
 
     /** Takes an enrollment off the review queue; the citizen may start a new one. */
@@ -151,7 +151,7 @@ public class CidAdminService {
         e.setStatus(EnrollmentStatus.FAILED);
         e.setFailureReason("CLOSED_BY_SUPPORT");
         e.setUpdatedAt(Instant.now());
-        return enrollment(e, citizens.findById(e.getCitizenId()).map(this::mask).orElse(""));
+        return enrollment(e, maskFor(e));
     }
 
     private AdminCitizenSummary summary(CidCitizen c) {
@@ -165,6 +165,13 @@ public class CidAdminService {
         return new AdminEnrollmentSummary(e.getId(), e.getCitizenId(), masked, e.getKind().name(), e.getStatus().name(),
                 e.getFailureReason(), e.getDocumentAttempts(), e.getFingerprintAttempts(), e.getCreatedAt(),
                 e.getCompletedAt());
+    }
+
+    /** The citizen's masked number, or the one kept on the enrollment after the citizen was removed. */
+    private String maskFor(CidEnrollment e) {
+        if (e.getCitizenId() == null) return e.getMaskedNumber() == null ? "" : e.getMaskedNumber();
+        return citizens.findById(e.getCitizenId()).map(this::mask)
+                .orElse(e.getMaskedNumber() == null ? "" : e.getMaskedNumber());
     }
 
     /** Last 4 digits only: {@code XXXX-XXXX-0424}. */

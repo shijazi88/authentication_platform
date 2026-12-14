@@ -1218,7 +1218,8 @@
       "DOCUMENT_ATTEMPTS": "تجاوز عدد محاولات البطاقة",
       "CLOSED_BY_SUPPORT": "أُغلق من قبل الدعم",
       "CITIZEN_SUSPENDED": "المواطن معلّق",
-      "CITIZEN_REVOKED": "المواطن ملغى"
+      "CITIZEN_REVOKED": "المواطن ملغى",
+      "ABANDONED": "لم يكتمل، حُذف"
     },
     "fingerprintAttempts": "محاولات البصمة",
     "documentAttempts": "محاولات البطاقة",

@@ -2,6 +2,7 @@ package com.middleware.platform.integration;
 
 import com.middleware.platform.citizenid.domain.CidCitizen;
 import com.middleware.platform.citizenid.domain.CitizenStatus;
+import com.middleware.platform.citizenid.domain.EnrollmentStatus;
 import com.middleware.platform.citizenid.repo.CidCitizenRepository;
 import com.middleware.platform.citizenid.repo.CidFingerprintCheckRepository;
 import com.middleware.platform.citizenid.service.CidRelationsService;
@@ -250,6 +251,78 @@ class CidEnrollmentIntegrationTest {
     }
 
     // ------------------------------------------------------------- helpers
+
+    @Autowired com.middleware.platform.citizenid.service.PendingCitizenCleanup pendingCleanup;
+    @Autowired com.middleware.platform.citizenid.repo.CidEnrollmentRepository enrollmentRows;
+    @Autowired com.middleware.platform.citizenid.repo.CidDocumentRepository documentRows;
+    @Autowired com.middleware.platform.citizenid.crypto.EnvelopeEncryptor encryptor;
+    @Autowired com.middleware.platform.citizenid.service.CidAdminService cidAdmin;
+
+    @Test
+    @DisplayName("unfinished enrollments idle for 24 h are removed; their attempts stay with the masked number")
+    void abandonedPendingCitizensAreRemoved() {
+        Instant now = Instant.now();
+        Instant old = now.minus(java.time.Duration.ofHours(30));
+        String number = randomNumber();
+
+        CidCitizen abandoned = pendingCitizen(number, old);
+        var doc = documentRows.save(com.middleware.platform.citizenid.domain.CidDocument.builder()
+                .citizenId(abandoned.getId())
+                .docType(com.middleware.platform.citizenid.domain.DocumentType.NATIONAL_ID)
+                .result(com.middleware.platform.citizenid.domain.DocCheckResult.PASS)
+                .createdAt(old).build());
+        var open = enrollmentRow(abandoned, EnrollmentStatus.DOCUMENT_OK, old, doc.getId());
+        var failed = enrollmentRow(abandoned, EnrollmentStatus.FAILED, old, null);
+
+        CidCitizen retrying = pendingCitizen(randomNumber(), old);          // started long ago, tried again an hour ago
+        enrollmentRow(retrying, EnrollmentStatus.DOCUMENT_OK, now.minus(java.time.Duration.ofHours(1)), null);
+        CidCitizen inReview = pendingCitizen(randomNumber(), old);          // waiting for support
+        enrollmentRow(inReview, EnrollmentStatus.REVIEW, old, null);
+        CidCitizen fresh = pendingCitizen(randomNumber(), now.minus(java.time.Duration.ofHours(2)));
+
+        assertThat(pendingCleanup.purge(now)).isGreaterThanOrEqualTo(1);
+
+        assertThat(citizens.findById(abandoned.getId())).isEmpty();
+        assertThat(documentRows.findById(doc.getId())).isEmpty();
+        String masked = "XXXX-XXXX-" + number.substring(8);
+        assertThat(enrollmentRows.findById(open.getId())).get().satisfies(e -> {
+            assertThat(e.getCitizenId()).isNull();
+            assertThat(e.getDocumentId()).isNull();
+            assertThat(e.getStatus()).isEqualTo(EnrollmentStatus.FAILED);
+            assertThat(e.getFailureReason()).isEqualTo("ABANDONED");
+            assertThat(e.getMaskedNumber()).isEqualTo(masked);
+        });
+        assertThat(enrollmentRows.findById(failed.getId())).get().satisfies(e -> {
+            assertThat(e.getCitizenId()).isNull();
+            assertThat(e.getFailureReason()).isNull();                       // an earlier ending is kept
+            assertThat(e.getMaskedNumber()).isEqualTo(masked);
+        });
+        // The Enrollments tab still lists the attempt, with the masked number.
+        assertThat(cidAdmin.enrollments(null, PageRequest.of(0, 500)).getContent())
+                .filteredOn(r -> r.id().equals(open.getId())).singleElement()
+                .satisfies(r -> assertThat(r.maskedNationalNumber()).isEqualTo(masked));
+
+        assertThat(citizens.findById(retrying.getId())).isPresent();
+        assertThat(citizens.findById(inReview.getId())).isPresent();
+        assertThat(citizens.findById(fresh.getId())).isPresent();
+        assertThat(pendingCleanup.purge(now)).isZero();                    // nothing left to remove
+    }
+
+    private CidCitizen pendingCitizen(String number, Instant createdAt) {
+        return citizens.save(CidCitizen.builder()
+                .nationalNumberHash(hasher.hash(number))
+                .nationalNumberEnc(encryptor.encrypt(number, "cid_citizens.national_number"))
+                .status(CitizenStatus.PENDING)
+                .enrollmentLevel(com.middleware.platform.citizenid.domain.EnrollmentLevel.DOC_FINGER)
+                .createdAt(createdAt).updatedAt(createdAt).build());
+    }
+
+    private com.middleware.platform.citizenid.domain.CidEnrollment enrollmentRow(
+            CidCitizen c, EnrollmentStatus status, Instant at, UUID documentId) {
+        return enrollmentRows.save(com.middleware.platform.citizenid.domain.CidEnrollment.builder()
+                .citizenId(c.getId()).tokenHash("0".repeat(64)).status(status).documentId(documentId)
+                .expiresAt(at.plus(java.time.Duration.ofMinutes(30))).createdAt(at).updatedAt(at).build());
+    }
 
     private Response start(String nationalNumber) throws JOSEException {
         return given().contentType(ContentType.JSON)

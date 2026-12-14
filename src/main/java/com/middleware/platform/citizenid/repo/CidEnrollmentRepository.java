@@ -26,5 +26,7 @@ public interface CidEnrollmentRepository extends JpaRepository<CidEnrollment, UU
 
     long countByStatus(EnrollmentStatus status);
 
+    List<CidEnrollment> findByCitizenId(UUID citizenId);
+
     List<CidEnrollment> findByCitizenIdAndStatusIn(UUID citizenId, Collection<EnrollmentStatus> statuses);
 }

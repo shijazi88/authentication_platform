@@ -26,8 +26,13 @@ public class CidEnrollment {
     @Column(name = "id", nullable = false, updatable = false)
     private UUID id;
 
-    @Column(name = "citizen_id", nullable = false, updatable = false)
+    /** Null once the citizen was removed because the enrollment was never finished (V36). */
+    @Column(name = "citizen_id", updatable = false)
     private UUID citizenId;
+
+    /** XXXX-XXXX-1234, kept when the citizen is removed so the admin list can still show it. */
+    @Column(name = "masked_number", length = 20)
+    private String maskedNumber;
 
     @Enumerated(EnumType.STRING)
     @Column(name = "kind", nullable = false, updatable = false, length = 20)

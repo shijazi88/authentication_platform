@@ -1218,7 +1218,8 @@
       "DOCUMENT_ATTEMPTS": "Too many ID card attempts",
       "CLOSED_BY_SUPPORT": "Closed by support",
       "CITIZEN_SUSPENDED": "Citizen suspended",
-      "CITIZEN_REVOKED": "Citizen revoked"
+      "CITIZEN_REVOKED": "Citizen revoked",
+      "ABANDONED": "Not finished, removed"
     },
     "fingerprintAttempts": "Fingerprint attempts",
     "documentAttempts": "ID card attempts",
